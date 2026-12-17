@@ -9,31 +9,55 @@ import {
   ChevronDown,
   HelpCircle,
   LayoutGrid,
+  MapPin,
   Menu,
+  Package,
   PackageSearch,
   Search,
   ShoppingBag,
   User,
+  Zap,
 } from "lucide-react";
 import { SITE_CONFIG } from "@/lib/config";
 import { useAppDataStore } from "@/stores/appDataStore";
 import { useCurrentUser } from "@/stores/authStore";
 import { getCartCount, useCartStore } from "@/stores/cartStore";
+import { useExpressStore } from "@/stores/expressStore";
+import { useSiteSettingsStore } from "@/stores/siteSettingsStore";
 import { useMounted } from "@/lib/useMounted";
 import { searchCategories, searchProducts } from "@/lib/search";
 import { formatTk } from "@/lib/format";
+import { SECTORS } from "@/lib/sectors";
 import { Drawer } from "@/components/ui/Drawer";
+import {
+  OsmLocationPicker,
+  formatSellerLocationText,
+} from "@/components/ui/OsmLocationPicker";
 
 export function Header() {
   const pathname = usePathname();
   const router = useRouter();
   const categories = useAppDataStore((s) => s.categories);
   const products = useAppDataStore((s) => s.products);
+  const settings = useSiteSettingsStore((s) => s.settings);
+  const siteName = settings?.siteName || SITE_CONFIG.name;
   const items = useCartStore((s) => s.items);
   const openDrawer = useCartStore((s) => s.openDrawer);
   const mounted = useMounted();
   const currentUser = useCurrentUser();
   const signedInUser = mounted ? currentUser : null;
+
+  const expressEnabled = useExpressStore((s) => s.expressEnabled);
+  const userLocation = useExpressStore((s) => s.userLocation);
+  const locating = useExpressStore((s) => s.locating);
+  const locationError = useExpressStore((s) => s.locationError);
+  const locationModalOpen = useExpressStore((s) => s.locationModalOpen);
+  const toggleExpress = useExpressStore((s) => s.toggleExpress);
+  const disableExpress = useExpressStore((s) => s.disableExpress);
+  const setUserLocation = useExpressStore((s) => s.setUserLocation);
+  const detectLocation = useExpressStore((s) => s.detectLocation);
+  const closeLocationModal = useExpressStore((s) => s.closeLocationModal);
+  const expressActive = mounted && expressEnabled;
 
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -119,7 +143,7 @@ export function Header() {
     router.push(`/search?q=${encodeURIComponent(trimmed)}`);
   };
 
-  const navCategories = categories.slice(0, 6);
+  const navCategories = categories.slice(0, 4);
   const hasSuggestions =
     searchOpen &&
     query.trim().length >= 1 &&
@@ -149,7 +173,7 @@ export function Header() {
               onClick={() => setMegaMenuOpen(false)}
               className="flex min-h-[44px] shrink-0 items-center rounded-[8px] pr-1 font-display text-[28px] font-extrabold tracking-tight text-green-600 transition-opacity duration-150 hover:opacity-90 sm:text-[30px]"
             >
-              <span>{SITE_CONFIG.name.toLowerCase()}</span>
+              <span>{siteName.toLowerCase()}</span>
               <span className="text-marigold-400" aria-hidden="true">
                 .
               </span>
@@ -175,7 +199,7 @@ export function Header() {
                   setSearchOpen(true);
                 }}
                 onFocus={() => setSearchOpen(true)}
-                placeholder="Search mugs, crockery, kettle, geyser, pan..."
+                placeholder="Search products, SKU, or category..."
                 autoComplete="off"
                 className="min-w-0 flex-1 bg-surface px-4 text-[15px] text-ink-900 placeholder:text-slate-600 focus:outline-none"
               />
@@ -226,16 +250,19 @@ export function Header() {
                           className="flex items-center gap-3 px-3 py-2.5 hover:bg-porcelain-100"
                         >
                           <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-[6px] border border-line-300 bg-porcelain-100">
-                            <Image
-                              src={
-                                product.images[0]?.url ||
-                                "/images/products/ceramic-mug-set.jpg"
-                              }
-                              alt={product.name}
-                              fill
-                              sizes="40px"
-                              className="object-cover"
-                            />
+                            {product.images[0]?.url ? (
+                              <Image
+                                src={product.images[0].url}
+                                alt={product.name}
+                                fill
+                                sizes="40px"
+                                className="object-cover"
+                              />
+                            ) : (
+                              <div className="flex h-full w-full items-center justify-center text-slate-600">
+                                <Package className="h-4 w-4" aria-hidden="true" />
+                              </div>
+                            )}
                           </div>
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-[14px] font-semibold text-ink-900">
@@ -268,8 +295,37 @@ export function Header() {
           {/* Right: Clean Icon-over-Label Utilities */}
           <nav
             aria-label="Order utilities"
-            className="flex items-center gap-2 sm:gap-4"
+            className="flex items-center gap-1.5 sm:gap-3"
           >
+            <button
+              type="button"
+              onClick={() => {
+                setMegaMenuOpen(false);
+                if (pathname !== "/") {
+                  router.push("/");
+                }
+                toggleExpress();
+              }}
+              aria-pressed={expressActive}
+              aria-label="Toggle Express delivery products"
+              title={
+                expressActive && userLocation
+                  ? `Express ON — ${formatSellerLocationText(userLocation)}`
+                  : "Show Express products from nearby sellers"
+              }
+              className={[
+                "flex min-h-[44px] items-center gap-1.5 rounded-[8px] border px-2.5 text-[12px] font-semibold transition-colors duration-150 cursor-pointer",
+                expressActive
+                  ? "border-green-600 bg-green-600 text-white"
+                  : "border-line-300 bg-porcelain-100 text-ink-900 hover:border-green-600",
+              ].join(" ")}
+            >
+              <Zap className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="whitespace-nowrap">
+                {locating ? "Locating..." : "Express"}
+              </span>
+            </button>
+
             <Link
               href="/order-lookup"
               onClick={() => setMegaMenuOpen(false)}
@@ -293,7 +349,15 @@ export function Header() {
             </Link>
 
             <Link
-              href={signedInUser ? "/account" : "/account/login"}
+              href={
+                !signedInUser
+                  ? "/account/login"
+                  : signedInUser.role === "seller"
+                    ? "/seller"
+                    : signedInUser.role === "admin"
+                      ? "/admin/orders"
+                      : "/account"
+              }
               onClick={() => setMegaMenuOpen(false)}
               aria-label={signedInUser ? "Open your profile" : "Sign in or sign up"}
               className="relative flex min-h-[44px] min-w-[44px] flex-col items-center justify-center gap-0.5 rounded-[8px] px-2 text-ink-900 transition-colors duration-150 hover:text-green-600"
@@ -308,7 +372,7 @@ export function Header() {
                 ) : null}
               </span>
               <span className="max-w-[68px] truncate text-[11px] font-semibold leading-none sm:text-[12px]">
-                {signedInUser ? signedInUser.name.split(" ")[0] : "Profile"}
+                {signedInUser ? signedInUser.fullName.split(" ")[0] : "Profile"}
               </span>
             </Link>
 
@@ -341,7 +405,7 @@ export function Header() {
         <div className="relative hidden border-t border-line-300 bg-porcelain-100 lg:block">
           <nav
             aria-label="Main categories"
-            className="mx-auto flex h-[44px] max-w-[1280px] items-center justify-center gap-6 px-6 text-[13px] font-semibold uppercase tracking-wide"
+            className="mx-auto flex h-[44px] max-w-[1280px] items-center justify-center gap-5 overflow-x-auto px-6 text-[13px] font-semibold uppercase tracking-wide whitespace-nowrap no-scrollbar"
           >
             {/* 1. HOME */}
             <Link
@@ -356,6 +420,26 @@ export function Header() {
             >
               Home
             </Link>
+
+            {/* Primary 3 Sections: খাদ্য, বস্ত্র, বাসস্থান */}
+            {SECTORS.map((sec) => {
+              const active = pathname === `/sector/${sec.slug}`;
+              return (
+                <Link
+                  key={sec.slug}
+                  href={`/sector/${sec.slug}`}
+                  onClick={() => setMegaMenuOpen(false)}
+                  className={[
+                    "py-2 transition-colors duration-150",
+                    active
+                      ? "text-green-600"
+                      : "text-ink-900 hover:text-green-600",
+                  ].join(" ")}
+                >
+                  {sec.label}
+                </Link>
+              );
+            })}
 
             {/* 2. ALL CATEGORIES (Opens mega-panel on hover, navigates to /category/all on click) */}
             <div
@@ -441,13 +525,19 @@ export function Header() {
                         className="group flex items-center gap-3 rounded-[8px] border border-transparent p-2 transition-colors duration-150 hover:border-line-300 hover:bg-porcelain-100"
                       >
                         <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-[6px] border border-line-300 bg-porcelain-100">
-                          <Image
-                            src={cat.image}
-                            alt={cat.name}
-                            fill
-                            sizes="40px"
-                            className="object-cover"
-                          />
+                          {cat.image ? (
+                            <Image
+                              src={cat.image}
+                              alt={cat.name}
+                              fill
+                              sizes="40px"
+                              className="object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center text-green-600">
+                              <LayoutGrid className="h-4 w-4" aria-hidden="true" />
+                            </div>
+                          )}
                         </div>
                         <div className="min-w-0">
                           <p className="truncate text-[14px] font-semibold text-ink-900 group-hover:text-green-600">
@@ -490,7 +580,7 @@ export function Header() {
                 setSearchOpen(true);
               }}
               onFocus={() => setSearchOpen(true)}
-              placeholder="Search mugs, crockery, kettle, geyser..."
+              placeholder="Search products, SKU, or category..."
               autoComplete="off"
               className="min-w-0 flex-1 px-3.5 text-[15px] text-ink-900 placeholder:text-slate-600 focus:outline-none"
             />
@@ -539,16 +629,19 @@ export function Header() {
                         className="flex items-center gap-3 px-3 py-2.5 hover:bg-porcelain-100"
                       >
                         <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-[6px] border border-line-300 bg-porcelain-100">
-                          <Image
-                            src={
-                              product.images[0]?.url ||
-                              "/images/products/ceramic-mug-set.jpg"
-                            }
-                            alt={product.name}
-                            fill
-                            sizes="40px"
-                            className="object-cover"
-                          />
+                          {product.images[0]?.url ? (
+                            <Image
+                              src={product.images[0].url}
+                              alt={product.name}
+                              fill
+                              sizes="40px"
+                              className="object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center text-slate-600">
+                              <Package className="h-4 w-4" aria-hidden="true" />
+                            </div>
+                          )}
                         </div>
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-[14px] font-semibold text-ink-900">
@@ -591,7 +684,7 @@ export function Header() {
             onClick={() => setMobileMenuOpen(false)}
             className="inline-flex items-baseline font-display text-[26px] font-extrabold leading-none tracking-tight text-green-600"
           >
-            <span>{SITE_CONFIG.name.toLowerCase()}</span>
+            <span>{siteName.toLowerCase()}</span>
             <span className="text-marigold-400" aria-hidden="true">
               .
             </span>
@@ -600,12 +693,20 @@ export function Header() {
         footer={
           <div className="flex flex-col gap-2">
             <Link
-              href={signedInUser ? "/account" : "/account/login"}
+              href={
+                !signedInUser
+                  ? "/account/login"
+                  : signedInUser.role === "seller"
+                    ? "/seller"
+                    : signedInUser.role === "admin"
+                      ? "/admin/orders"
+                      : "/account"
+              }
               onClick={() => setMobileMenuOpen(false)}
               className="flex min-h-[44px] items-center justify-between rounded-[8px] border border-green-600 bg-surface px-3.5 text-[14px] font-semibold text-green-600"
             >
               <span>
-                {signedInUser ? `Profile (${signedInUser.name})` : "Sign In / Sign Up"}
+                {signedInUser ? `Profile (${signedInUser.fullName})` : "Sign In / Sign Up"}
               </span>
               <ArrowRight className="h-4 w-4 text-green-600" aria-hidden="true" />
             </Link>
@@ -629,6 +730,24 @@ export function Header() {
         }
       >
         <div className="flex flex-col gap-1.5">
+          <div className="mb-2 grid grid-cols-3 gap-1.5">
+            {SECTORS.map((sec) => (
+              <Link
+                key={sec.slug}
+                href={`/sector/${sec.slug}`}
+                onClick={() => setMobileMenuOpen(false)}
+                className={[
+                  "flex min-h-[44px] items-center justify-center rounded-[8px] border px-2 text-[14px] font-bold",
+                  pathname === `/sector/${sec.slug}`
+                    ? "border-green-600 bg-green-600 text-white"
+                    : "border-line-300 bg-porcelain-100 text-ink-900",
+                ].join(" ")}
+              >
+                {sec.label}
+              </Link>
+            ))}
+          </div>
+
           <Link
             href="/category/all"
             onClick={() => setMobileMenuOpen(false)}
@@ -656,13 +775,19 @@ export function Header() {
                 className="flex min-h-[50px] items-center gap-3 rounded-[8px] border border-transparent p-2 hover:border-line-300 hover:bg-porcelain-100"
               >
                 <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-[6px] border border-line-300 bg-porcelain-100">
-                  <Image
-                    src={cat.image}
-                    alt={cat.name}
-                    fill
-                    sizes="40px"
-                    className="object-cover"
-                  />
+                  {cat.image ? (
+                    <Image
+                      src={cat.image}
+                      alt={cat.name}
+                      fill
+                      sizes="40px"
+                      className="object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center text-green-600">
+                      <LayoutGrid className="h-4 w-4" aria-hidden="true" />
+                    </div>
+                  )}
                 </div>
                 <span className="min-w-0 flex-1 truncate text-[15px] font-semibold text-ink-900">
                   {cat.name}
@@ -671,6 +796,55 @@ export function Header() {
               </Link>
             );
           })}
+        </div>
+      </Drawer>
+
+      <Drawer
+        open={locationModalOpen}
+        onClose={closeLocationModal}
+        title="Express Location"
+      >
+        <div className="flex flex-col gap-3 p-4">
+          <p className="text-[13px] text-slate-600">
+            Choose your location to view wholesale products from nearby Express
+            sellers.
+          </p>
+          {locationError ? (
+            <p className="rounded-[8px] border border-brick-600 bg-surface px-3 py-2 text-[12px] font-semibold text-brick-600">
+              {locationError}
+            </p>
+          ) : null}
+          <OsmLocationPicker
+            value={userLocation}
+            onChange={(next) => {
+              if (next) {
+                setUserLocation(next);
+              }
+            }}
+            compact
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <button
+              type="button"
+              onClick={detectLocation}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[8px] border border-green-600 bg-surface px-3 text-[13px] font-semibold text-green-600 hover:bg-porcelain-100 cursor-pointer"
+            >
+              <MapPin className="h-4 w-4" aria-hidden="true" />
+              Use my current GPS
+            </button>
+            {expressActive ? (
+              <button
+                type="button"
+                onClick={() => {
+                  disableExpress();
+                  closeLocationModal();
+                }}
+                className="inline-flex min-h-[40px] items-center rounded-[8px] border border-line-300 bg-porcelain-100 px-3 text-[13px] font-semibold text-ink-900 hover:border-brick-600 hover:text-brick-600 cursor-pointer"
+              >
+                Turn off Express
+              </button>
+            ) : null}
+          </div>
         </div>
       </Drawer>
     </>

@@ -2,15 +2,18 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { useAppDataStore } from "@/stores/appDataStore";
+import { useIsAdmin } from "@/stores/authStore";
+import { useMounted } from "@/lib/useMounted";
 
 export default function AdminIndexPage() {
   const router = useRouter();
-  const adminAuthenticated = useAppDataStore((s) => s.adminAuthenticated);
+  const hydrated = useMounted();
+  const isAdmin = useIsAdmin();
 
   useEffect(() => {
-    router.replace(adminAuthenticated ? "/admin/orders" : "/admin/login");
-  }, [adminAuthenticated, router]);
+    if (!hydrated) return;
+    router.replace(isAdmin ? "/admin/orders" : "/admin/login");
+  }, [hydrated, isAdmin, router]);
 
   return null;
 }

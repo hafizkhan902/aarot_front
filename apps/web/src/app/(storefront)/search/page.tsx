@@ -5,7 +5,7 @@ import { ProductGridSkeleton } from "@/components/ui/Skeleton";
 
 export const metadata: Metadata = {
   title: "Search Catalog",
-  description: "Search wholesale crockery, kitchen tools, mugs, appliances, and water heaters.",
+  description: "Search live wholesale products across Khaddo, Bostro, and Basosthan.",
   robots: { index: false, follow: true },
 };
 

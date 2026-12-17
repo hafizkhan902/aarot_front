@@ -3,30 +3,10 @@
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import type { HeroBannerDto } from "@/lib/api-types";
 
-interface BannerSlide {
-  id: string;
-  src: string;
-  alt: string;
-  href: string;
-}
-
-const BANNER_SLIDES: BannerSlide[] = [
-  {
-    id: "wholesale-home",
-    src: "/images/banners/hero-banner-1.jpg",
-    alt: "Aarot Wholesale Kitchen and Home — Crockery, Mugs, Cookware and Appliances",
-    href: "/category/all",
-  },
-  {
-    id: "cookware-tools",
-    src: "/images/banners/hero-banner-2.jpg",
-    alt: "Aarot Cookware and Kitchen Tools — Starts at Tk 780, Gas and Induction Ready",
-    href: "/category/cookware",
-  },
-];
-
-export function HeroSlider() {
+export function HeroSlider({ banners }: { banners: HeroBannerDto[] }) {
+  const activeSlides = banners.filter((b) => b.isActive && b.imageUrl);
   const [activeIndex, setActiveIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const [dragOffsetPx, setDragOffsetPx] = useState(0);
@@ -35,15 +15,18 @@ export function HeroSlider() {
   const startXRef = useRef<number | null>(null);
   const draggedRef = useRef(false);
 
-  const total = BANNER_SLIDES.length;
+  const total = activeSlides.length;
+  const safeIndex = total > 0 ? activeIndex % total : 0;
 
   useEffect(() => {
-    if (paused || isDragging) return;
+    if (paused || isDragging || total <= 1) return;
     const timer = window.setInterval(() => {
-      setActiveIndex((i) => (i === total - 1 ? 0 : i + 1));
+      setActiveIndex((i) => (i >= total - 1 ? 0 : i + 1));
     }, 4500);
     return () => window.clearInterval(timer);
   }, [paused, isDragging, total]);
+
+  if (total === 0) return null;
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 && e.pointerType === "mouse") return;
@@ -65,9 +48,9 @@ export function HeroSlider() {
   const finishDrag = () => {
     if (!isDragging) return;
     if (dragOffsetPx < -45) {
-      setActiveIndex((i) => (i === total - 1 ? 0 : i + 1));
+      setActiveIndex((i) => (i >= total - 1 ? 0 : i + 1));
     } else if (dragOffsetPx > 45) {
-      setActiveIndex((i) => (i === 0 ? total - 1 : i - 1));
+      setActiveIndex((i) => (i <= 0 ? total - 1 : i - 1));
     }
     startXRef.current = null;
     setIsDragging(false);
@@ -96,9 +79,9 @@ export function HeroSlider() {
       onClickCapture={handleClickCapture}
       role="region"
       aria-roledescription="carousel"
-      aria-label="Featured wholesale banners"
+      aria-label="Promotional banners"
       className={[
-        "relative aspect-[16/9] w-full overflow-hidden rounded-[12px] border border-line-300 bg-porcelain-100 select-none touch-pan-y lg:col-span-8 lg:aspect-auto lg:h-[410px]",
+        "relative aspect-[16/9] w-full overflow-hidden rounded-[12px] border border-line-300 bg-porcelain-100 select-none touch-pan-y lg:aspect-auto lg:h-[380px]",
         isDragging ? "cursor-grabbing" : "cursor-grab",
       ].join(" ")}
     >
@@ -108,23 +91,23 @@ export function HeroSlider() {
           isDragging ? "" : "transition-transform duration-200 ease-out",
         ].join(" ")}
         style={{
-          transform: `translate3d(calc(-${activeIndex * 100}% + ${dragOffsetPx}px), 0, 0)`,
+          transform: `translate3d(calc(-${safeIndex * 100}% + ${dragOffsetPx}px), 0, 0)`,
         }}
       >
-        {BANNER_SLIDES.map((slide, idx) => (
+        {activeSlides.map((slide, idx) => (
           <Link
-            key={slide.id}
-            href={slide.href}
+            key={`${slide.title}-${idx}`}
+            href={slide.linkUrl || "/category/all"}
             draggable={false}
             className="relative h-full w-full shrink-0"
           >
             <Image
-              src={slide.src}
-              alt={slide.alt}
+              src={slide.imageUrl}
+              alt={slide.title}
               fill
               priority={idx === 0}
               draggable={false}
-              sizes="(max-width: 1023px) 96vw, 66vw"
+              sizes="(max-width: 1023px) 96vw, 90vw"
               className="object-cover pointer-events-none"
             />
           </Link>

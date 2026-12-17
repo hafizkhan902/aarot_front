@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff } from "lucide-react";
 import { useAuthStore, useCurrentUser } from "@/stores/authStore";
+import { useCartStore } from "@/stores/cartStore";
 import { useToastStore } from "@/stores/toastStore";
 import { useMounted } from "@/lib/useMounted";
 import { SITE_CONFIG } from "@/lib/config";
@@ -14,37 +15,52 @@ import { Input } from "@/components/ui/Input";
 export default function CustomerLoginPage() {
   const router = useRouter();
   const login = useAuthStore((s) => s.login);
+  const loading = useAuthStore((s) => s.loading);
+  const syncWithBackend = useCartStore((s) => s.syncWithBackend);
   const hydrated = useMounted();
   const currentUser = useCurrentUser();
   const showToast = useToastStore((s) => s.showToast);
 
-  const [identifier, setIdentifier] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
     if (hydrated && currentUser) {
-      router.replace("/account");
+      if (currentUser.role === "admin") router.replace("/admin/orders");
+      else if (currentUser.role === "seller") {
+        router.replace(
+          currentUser.mustChangePassword ? "/seller/change-password" : "/seller"
+        );
+      } else router.replace("/account");
     }
   }, [hydrated, currentUser, router]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!identifier.trim() || !password) {
-      setError("Enter your mobile number (or email) and password.");
-      return;
-    }
-
-    const result = login(identifier, password);
-    if (!result.ok) {
-      setError(result.error || "Sign in failed.");
+    if (!email.trim() || !password) {
+      setError("Enter your email and password.");
       return;
     }
 
     setError("");
-    showToast("Signed in to your account");
-    router.push("/account");
+    const result = await login(email, password);
+    if (!result.ok || !result.user) {
+      setError(result.error || "Sign in failed.");
+      return;
+    }
+
+    if (result.user.role === "buyer") {
+      await syncWithBackend();
+    }
+    showToast(`Signed in as ${result.user.fullName}`);
+    if (result.user.role === "admin") router.push("/admin/orders");
+    else if (result.user.role === "seller") {
+      router.push(
+        result.user.mustChangePassword ? "/seller/change-password" : "/seller"
+      );
+    } else router.push("/account");
   };
 
   return (
@@ -66,7 +82,7 @@ export default function CustomerLoginPage() {
             Sign In
           </h1>
           <p className="mt-1.5 text-[14px] text-slate-600">
-            Access your saved delivery address and past wholesale orders.
+            Sign in with your wholesale buyer or admin account.
           </p>
         </div>
 
@@ -81,13 +97,14 @@ export default function CustomerLoginPage() {
 
         <form onSubmit={handleSubmit} noValidate className="mt-6 flex flex-col gap-4">
           <Input
-            id="login-identifier"
-            label="Mobile number or email"
+            id="login-email"
+            label="Email address"
+            type="email"
             required
-            autoComplete="username"
-            placeholder="017XXXXXXXX or you@example.com"
-            value={identifier}
-            onChange={(e) => setIdentifier(e.target.value)}
+            autoComplete="email"
+            placeholder="buyer@company.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
           />
 
           <div className="flex flex-col gap-1.5">
@@ -126,38 +143,31 @@ export default function CustomerLoginPage() {
             </div>
           </div>
 
-          <Button type="submit" variant="primary" fullWidth className="mt-1">
+          <Button
+            type="submit"
+            variant="primary"
+            fullWidth
+            isLoading={loading}
+            className="mt-1"
+          >
             Sign In
           </Button>
         </form>
 
-        <div className="mt-4 rounded-[8px] border border-line-300 bg-porcelain-100 p-3 text-center text-[12px] text-slate-600">
-          Demo customer account:{" "}
-          <button
-            type="button"
-            onClick={() => {
-              setIdentifier("01712345678");
-              setPassword("demo1234");
-              setError("");
-            }}
-            className="font-semibold text-green-600 hover:underline cursor-pointer"
-          >
-            01712345678 / demo1234
-          </button>
-        </div>
-
         <p className="mt-5 text-center text-[14px] text-slate-600">
-          New to Aarot?{" "}
+          New wholesale buyer?{" "}
           <Link
             href="/account/signup"
             className="font-semibold text-green-600 hover:underline"
           >
-            Create an account
+            Register buyer account
           </Link>
         </p>
 
-        <p className="mt-2 text-center text-[12px] text-slate-600">
-          Guest checkout is always available without signing in.
+        <p className="mt-2 text-center text-[13px] text-slate-600">
+          <Link href="/admin/login" className="text-green-600 hover:underline">
+            Admin portal sign in
+          </Link>
         </p>
       </div>
     </div>

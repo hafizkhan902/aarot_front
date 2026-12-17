@@ -4,6 +4,7 @@ import React from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
+import { MapPin, Package } from "lucide-react";
 import type { Product } from "@/lib/types";
 import { formatTk } from "@/lib/format";
 import { SaleBadge, StockBadge } from "@/components/ui/Badge";
@@ -34,16 +35,23 @@ export function ProductCard({
 
   const defaultVariant = product.variants?.[0];
   const minQty = product.minOrderQty ?? 1;
+  const primaryImage = product.images[0];
 
   const pushToCart = () => {
     addItem({
       productId: product.id,
       slug: product.slug,
       name: product.name,
-      image: product.images[0]?.url || "/images/products/ceramic-mug-set.jpg",
+      image: primaryImage?.url || "",
       variantId: defaultVariant?.id,
       variantLabel: defaultVariant?.label,
+      unit: product.unit,
+      packSize: product.packSize,
+      orderIncrement: product.orderIncrement,
+      stockQuantity: product.stockQuantity,
       unitPriceTk: defaultVariant?.priceOverrideTk ?? product.priceTk,
+      baseUnitPriceTk: product.priceTk,
+      codAdvancePercent: product.codAdvancePercent ?? 0,
       quantity: minQty,
       minOrderQty: minQty,
     });
@@ -74,19 +82,24 @@ export function ProductCard({
 
   return (
     <article className="group flex flex-col overflow-hidden rounded-[12px] border border-line-300 bg-surface transition-colors duration-150 hover:border-green-600">
-      {/* Product Photo on Porcelain Placeholder (1:1 consistent crop) */}
       <Link
         href={`/product/${product.slug}`}
         className="relative aspect-square w-full overflow-hidden border-b border-line-300 bg-porcelain-100"
       >
-        <Image
-          src={product.images[0]?.url || "/images/products/ceramic-mug-set.jpg"}
-          alt={product.images[0]?.alt || product.name}
-          fill
-          priority={priority}
-          sizes="(max-width: 639px) 46vw, (max-width: 1023px) 30vw, 22vw"
-          className="object-cover"
-        />
+        {primaryImage?.url ? (
+          <Image
+            src={primaryImage.url}
+            alt={primaryImage.alt || product.name}
+            fill
+            priority={priority}
+            sizes="(max-width: 639px) 46vw, (max-width: 1023px) 30vw, 22vw"
+            className="object-cover"
+          />
+        ) : (
+          <div className="flex h-full w-full items-center justify-center text-slate-600">
+            <Package className="h-10 w-10" aria-hidden="true" />
+          </div>
+        )}
         {isOnSale ? (
           <div className="absolute left-2 top-2">
             <SaleBadge />
@@ -94,8 +107,13 @@ export function ProductCard({
         ) : null}
       </Link>
 
-      {/* Card Content */}
-      <div className={compact ? "flex flex-1 flex-col justify-between gap-2.5 p-3" : "flex flex-1 flex-col justify-between gap-3 p-3 sm:p-3.5"}>
+      <div
+        className={
+          compact
+            ? "flex flex-1 flex-col justify-between gap-2.5 p-3"
+            : "flex flex-1 flex-col justify-between gap-3 p-3 sm:p-3.5"
+        }
+      >
         <div>
           <Link
             href={`/product/${product.slug}`}
@@ -126,15 +144,24 @@ export function ProductCard({
               Min order: {minQty}
             </p>
           ) : null}
+          {product.sellerLocation ? (
+            <p className="mt-1 flex items-center gap-1 truncate text-[11px] font-semibold text-green-600">
+              <MapPin className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span className="truncate">
+                {product.sellerLocation.area ||
+                  product.sellerLocation.city ||
+                  product.sellerLocation.companyName}
+              </span>
+            </p>
+          ) : null}
         </div>
 
-        {/* Dual Action Row matching reference card layout (Solid Green + Outline Green; Marigold stays exclusive) */}
         {isOutOfStock ? (
           <Link
             href={`/product/${product.slug}`}
             className="inline-flex min-h-[40px] w-full items-center justify-center rounded-[8px] border border-line-300 bg-porcelain-100 px-3 text-[13px] font-semibold text-slate-600 hover:border-green-600 hover:text-green-600"
           >
-            Notify when back
+            View details
           </Link>
         ) : (
           <div className="grid grid-cols-2 gap-1.5">

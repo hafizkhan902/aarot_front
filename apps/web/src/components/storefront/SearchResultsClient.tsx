@@ -9,6 +9,7 @@ import { Breadcrumb } from "@/components/ui/Breadcrumb";
 import { SearchAutocomplete } from "./SearchAutocomplete";
 import { ProductCard } from "./ProductCard";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { ProductGridSkeleton } from "@/components/ui/Skeleton";
 
 export function SearchResultsClient() {
   const searchParams = useSearchParams();
@@ -16,6 +17,7 @@ export function SearchResultsClient() {
 
   const products = useAppDataStore((s) => s.products);
   const categories = useAppDataStore((s) => s.categories);
+  const catalogLoaded = useAppDataStore((s) => s.catalogLoaded);
 
   const results = useMemo(() => {
     if (!query.trim()) return products.filter((p) => p.isActive);
@@ -45,7 +47,9 @@ export function SearchResultsClient() {
       </div>
 
       <div className="mt-6">
-        {results.length === 0 ? (
+        {!catalogLoaded ? (
+          <ProductGridSkeleton count={8} />
+        ) : results.length === 0 ? (
           <EmptyState
             title={`No products found for "${query.trim()}"`}
             description="Check the spelling or browse one of our popular wholesale categories below."

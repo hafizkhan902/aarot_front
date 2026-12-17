@@ -3,33 +3,46 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useAppDataStore } from "@/stores/appDataStore";
+import { useAuthStore, useCurrentUser } from "@/stores/authStore";
+import { useToastStore } from "@/stores/toastStore";
+import { useMounted } from "@/lib/useMounted";
 import { SITE_CONFIG } from "@/lib/config";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 
 export default function AdminLoginPage() {
   const router = useRouter();
-  const { adminAuthenticated, loginAdmin } = useAppDataStore();
+  const hydrated = useMounted();
+  const currentUser = useCurrentUser();
+  const login = useAuthStore((s) => s.login);
+  const logout = useAuthStore((s) => s.logout);
+  const loading = useAuthStore((s) => s.loading);
+  const showToast = useToastStore((s) => s.showToast);
 
-  const [email, setEmail] = useState("admin@aarot.com");
-  const [password, setPassword] = useState("aarot2026");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (adminAuthenticated) {
+    if (hydrated && currentUser?.role === "admin") {
       router.replace("/admin/orders");
     }
-  }, [adminAuthenticated, router]);
+  }, [hydrated, currentUser, router]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const ok = loginAdmin(email, password);
-    if (!ok) {
-      setError("Invalid email or password.");
+    setError("");
+    const result = await login(email, password);
+    if (!result.ok || !result.user) {
+      setError(result.error || "Invalid email or password.");
       return;
     }
-    setError("");
+    if (result.user.role !== "admin") {
+      logout();
+      setError("This account does not have Admin privileges.");
+      return;
+    }
+    showToast(`Welcome back, ${result.user.fullName}`);
     router.push("/admin/orders");
   };
 
@@ -45,7 +58,8 @@ export default function AdminLoginPage() {
         </p>
         <h1 className="mt-2 text-[24px] text-ink-900">Owner sign in</h1>
         <p className="mt-1 text-[14px] text-slate-600">
-          Manage products, stock status, and daily wholesale orders.
+          Sign in with your Admin credentials to manage catalog, sellers, users,
+          settings, and orders.
         </p>
 
         {error ? (
@@ -60,9 +74,10 @@ export default function AdminLoginPage() {
         <form onSubmit={handleSubmit} className="mt-5 flex flex-col gap-4">
           <Input
             id="admin-email"
-            label="Email"
+            label="Admin email"
             type="email"
             required
+            placeholder="admin@aarot.com"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
           />
@@ -71,22 +86,18 @@ export default function AdminLoginPage() {
             label="Password"
             type="password"
             required
+            placeholder="Enter admin password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
-          <Button type="submit" variant="primary" fullWidth>
+          <Button type="submit" variant="primary" fullWidth isLoading={loading}>
             Sign in to Admin
           </Button>
         </form>
 
-        <p className="mt-4 rounded-[8px] border border-line-300 bg-porcelain-100 p-3 text-[12px] text-slate-600">
-          Demo credentials pre-filled: <strong className="text-ink-900">admin@aarot.com</strong> /{" "}
-          <strong className="text-ink-900">aarot2026</strong>
-        </p>
-
         <Link
           href="/"
-          className="mt-4 block text-center text-[14px] font-semibold text-green-600 hover:underline"
+          className="mt-5 block text-center text-[14px] font-semibold text-green-600 hover:underline"
         >
           ← Back to Storefront
         </Link>

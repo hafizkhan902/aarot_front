@@ -5,29 +5,27 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
 import { useAuthStore, useCurrentUser } from "@/stores/authStore";
+import { useCartStore } from "@/stores/cartStore";
 import { useToastStore } from "@/stores/toastStore";
 import { useMounted } from "@/lib/useMounted";
 import { SITE_CONFIG } from "@/lib/config";
-import { bdPhoneSchema } from "@/lib/validation";
 import { Button } from "@/components/ui/Button";
-import { Input, Select, Textarea } from "@/components/ui/Input";
+import { Input } from "@/components/ui/Input";
 
 const signUpSchema = z
   .object({
-    name: z.string().trim().min(2, "Please enter your full name.").max(80),
-    phone: bdPhoneSchema,
-    email: z
-      .string()
-      .trim()
-      .optional()
-      .refine(
-        (v) => !v || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v),
-        "Enter a valid email address (or leave blank)."
-      ),
-    password: z.string().min(6, "Password must be at least 6 characters."),
+    fullName: z.string().trim().min(2, "Enter your full name.").max(100),
+    companyName: z.string().trim().min(2, "Enter your business/company name.").max(120),
+    email: z.string().trim().email("Enter a valid email address."),
+    phone: z.string().trim().optional(),
+    taxId: z.string().trim().optional(),
+    password: z.string().min(8, "Password must be at least 8 characters."),
     confirmPassword: z.string(),
-    defaultAreaId: z.string().min(1),
-    defaultAddress: z.string().trim().max(250).optional(),
+    street: z.string().trim().optional(),
+    city: z.string().trim().optional(),
+    state: z.string().trim().optional(),
+    postalCode: z.string().trim().optional(),
+    country: z.string().trim().optional(),
   })
   .refine((data) => data.password === data.confirmPassword, {
     path: ["confirmPassword"],
@@ -36,27 +34,38 @@ const signUpSchema = z
 
 type SignUpErrors = Partial<
   Record<
-    "name" | "phone" | "email" | "password" | "confirmPassword" | "defaultAddress",
+    | "fullName"
+    | "companyName"
+    | "email"
+    | "phone"
+    | "taxId"
+    | "password"
+    | "confirmPassword",
     string
   >
 >;
 
 export default function CustomerSignUpPage() {
   const router = useRouter();
-  const signUp = useAuthStore((s) => s.signUp);
+  const register = useAuthStore((s) => s.register);
+  const loading = useAuthStore((s) => s.loading);
+  const syncWithBackend = useCartStore((s) => s.syncWithBackend);
   const hydrated = useMounted();
   const currentUser = useCurrentUser();
   const showToast = useToastStore((s) => s.showToast);
 
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
+  const [fullName, setFullName] = useState("");
+  const [companyName, setCompanyName] = useState("");
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [taxId, setTaxId] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [defaultAreaId, setDefaultAreaId] = useState<string>(
-    SITE_CONFIG.deliveryAreas[0].id
-  );
-  const [defaultAddress, setDefaultAddress] = useState("");
+  const [street, setStreet] = useState("");
+  const [city, setCity] = useState("");
+  const [state, setState] = useState("");
+  const [postalCode, setPostalCode] = useState("");
+  const [country, setCountry] = useState("Bangladesh");
   const [errors, setErrors] = useState<SignUpErrors>({});
   const [formError, setFormError] = useState("");
 
@@ -66,18 +75,23 @@ export default function CustomerSignUpPage() {
     }
   }, [hydrated, currentUser, router]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError("");
 
     const parsed = signUpSchema.safeParse({
-      name,
-      phone,
+      fullName,
+      companyName,
       email,
+      phone,
+      taxId,
       password,
       confirmPassword,
-      defaultAreaId,
-      defaultAddress,
+      street,
+      city,
+      state,
+      postalCode,
+      country,
     });
 
     if (!parsed.success) {
@@ -91,26 +105,41 @@ export default function CustomerSignUpPage() {
     }
 
     setErrors({});
-    const result = signUp({
-      name: parsed.data.name,
-      phone: parsed.data.phone,
-      email: parsed.data.email || undefined,
-      password: parsed.data.password,
-      defaultAreaId: parsed.data.defaultAreaId,
-      defaultAddress: parsed.data.defaultAddress || undefined,
+    const d = parsed.data;
+    const hasAddress = Boolean(d.street && d.city && d.postalCode && d.country);
+
+    const result = await register({
+      email: d.email,
+      password: d.password,
+      fullName: d.fullName,
+      companyName: d.companyName,
+      ...(d.taxId ? { taxId: d.taxId } : {}),
+      ...(d.phone ? { phone: d.phone } : {}),
+      ...(hasAddress
+        ? {
+            shippingAddress: {
+              street: d.street!,
+              city: d.city!,
+              ...(d.state ? { state: d.state } : {}),
+              postalCode: d.postalCode!,
+              country: d.country!,
+            },
+          }
+        : {}),
     });
 
     if (!result.ok) {
-      setFormError(result.error || "Could not create account.");
+      setFormError(result.error || "Could not create buyer account.");
       return;
     }
 
-    showToast("Account created — welcome to Aarot");
+    await syncWithBackend();
+    showToast("Buyer account created");
     router.push("/account");
   };
 
   return (
-    <div className="mx-auto w-full max-w-[480px]">
+    <div className="mx-auto w-full max-w-[540px]">
       <div className="rounded-[12px] border border-line-300 bg-surface p-6 sm:p-8">
         <div className="text-center">
           <Link
@@ -125,11 +154,10 @@ export default function CustomerSignUpPage() {
           </Link>
 
           <h1 className="mt-4 text-[24px] leading-tight text-ink-900 sm:text-[26px]">
-            Create Account
+            Register Wholesale Buyer
           </h1>
           <p className="mt-1.5 text-[14px] text-slate-600">
-            Save your mobile number and delivery address for faster repeat
-            ordering.
+            Create a buyer account to manage cart, bulk pricing, and B2B orders.
           </p>
         </div>
 
@@ -143,41 +171,61 @@ export default function CustomerSignUpPage() {
         ) : null}
 
         <form onSubmit={handleSubmit} noValidate className="mt-6 flex flex-col gap-4">
-          <Input
-            id="signup-name"
-            label="Full name"
-            required
-            autoComplete="name"
-            placeholder="e.g., Tanvir Ahmed"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            error={errors.name}
-          />
-
-          <Input
-            id="signup-phone"
-            label="Bangladesh mobile number"
-            required
-            type="tel"
-            inputMode="tel"
-            autoComplete="tel"
-            placeholder="017XXXXXXXX"
-            helperText="11 digits starting with 01."
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            error={errors.phone}
-          />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Input
+              id="signup-fullname"
+              label="Full name"
+              required
+              autoComplete="name"
+              placeholder="Full name"
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              error={errors.fullName}
+            />
+            <Input
+              id="signup-company"
+              label="Company / Shop name"
+              required
+              placeholder="e.g., Dhaka Kitchen Mart"
+              value={companyName}
+              onChange={(e) => setCompanyName(e.target.value)}
+              error={errors.companyName}
+            />
+          </div>
 
           <Input
             id="signup-email"
-            label="Email address (optional)"
+            label="Business email"
             type="email"
+            required
             autoComplete="email"
-            placeholder="you@example.com"
+            placeholder="buyer@company.com"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             error={errors.email}
           />
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Input
+              id="signup-phone"
+              label="Mobile / Phone (optional)"
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              placeholder="017XXXXXXXX"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              error={errors.phone}
+            />
+            <Input
+              id="signup-taxid"
+              label="BIN / Tax ID (optional)"
+              placeholder="e.g., 1234567890"
+              value={taxId}
+              onChange={(e) => setTaxId(e.target.value)}
+              error={errors.taxId}
+            />
+          </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Input
@@ -186,7 +234,7 @@ export default function CustomerSignUpPage() {
               type="password"
               required
               autoComplete="new-password"
-              placeholder="Min 6 characters"
+              placeholder="Min 8 characters"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               error={errors.password}
@@ -204,30 +252,59 @@ export default function CustomerSignUpPage() {
             />
           </div>
 
-          <Select
-            id="signup-area"
-            label="Default delivery area"
-            value={defaultAreaId}
-            onChange={(e) => setDefaultAreaId(e.target.value)}
+          <div className="border-t border-line-300 pt-3">
+            <p className="mb-3 text-[13px] font-semibold uppercase tracking-wide text-slate-600">
+              Shipping address (optional)
+            </p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <Input
+                  id="signup-street"
+                  label="Street address"
+                  placeholder="House 14, Road 7, Dhanmondi"
+                  value={street}
+                  onChange={(e) => setStreet(e.target.value)}
+                />
+              </div>
+              <Input
+                id="signup-city"
+                label="City"
+                placeholder="Dhaka"
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+              />
+              <Input
+                id="signup-state"
+                label="State / Division (optional)"
+                placeholder="Dhaka Division"
+                value={state}
+                onChange={(e) => setState(e.target.value)}
+              />
+              <Input
+                id="signup-postal"
+                label="Postal code"
+                placeholder="1205"
+                value={postalCode}
+                onChange={(e) => setPostalCode(e.target.value)}
+              />
+              <Input
+                id="signup-country"
+                label="Country"
+                placeholder="Bangladesh"
+                value={country}
+                onChange={(e) => setCountry(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <Button
+            type="submit"
+            variant="primary"
+            fullWidth
+            isLoading={loading}
+            className="mt-1"
           >
-            {SITE_CONFIG.deliveryAreas.map((area) => (
-              <option key={area.id} value={area.id}>
-                {area.label}
-              </option>
-            ))}
-          </Select>
-
-          <Textarea
-            id="signup-address"
-            label="Saved delivery address (optional)"
-            placeholder="House, road, flat, area, and landmark"
-            value={defaultAddress}
-            onChange={(e) => setDefaultAddress(e.target.value)}
-            error={errors.defaultAddress}
-          />
-
-          <Button type="submit" variant="primary" fullWidth className="mt-1">
-            Create Account
+            Create Buyer Account
           </Button>
         </form>
 

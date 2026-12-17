@@ -2,155 +2,207 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { SITE_CONFIG } from "@/lib/config";
-import { normalizeBdPhone } from "@/lib/validation";
-
-export interface CustomerAccount {
-  id: string;
-  name: string;
-  phone: string;
-  email?: string;
-  password: string;
-  defaultAreaId: string;
-  defaultAddress?: string;
-  createdAt: string;
-}
+import { ApiError, authApi, sellerPortalApi, usersApi } from "@/lib/api-client";
+import type {
+  ApiUser,
+  RegisterDto,
+  UpdateProfileDto,
+} from "@/lib/api-types";
 
 interface AuthState {
-  users: CustomerAccount[];
-  currentUserId: string | null;
-  login: (identifier: string, password: string) => { ok: boolean; error?: string };
-  signUp: (input: {
-    name: string;
-    phone: string;
-    email?: string;
-    password: string;
-    defaultAreaId?: string;
-    defaultAddress?: string;
-  }) => { ok: boolean; error?: string };
-  updateProfile: (updates: {
-    name: string;
-    email?: string;
-    defaultAreaId: string;
-    defaultAddress?: string;
-  }) => void;
+  accessToken: string | null;
+  user: ApiUser | null;
+  loading: boolean;
+  login: (
+    email: string,
+    password: string
+  ) => Promise<{ ok: boolean; user?: ApiUser; error?: string }>;
+  register: (
+    dto: RegisterDto
+  ) => Promise<{ ok: boolean; user?: ApiUser; error?: string }>;
+  refreshMe: () => Promise<ApiUser | null>;
+  updateProfile: (
+    dto: UpdateProfileDto
+  ) => Promise<{ ok: boolean; user?: ApiUser; error?: string }>;
+  changePassword: (
+    newPassword: string,
+    confirmPassword: string
+  ) => Promise<{ ok: boolean; user?: ApiUser; error?: string }>;
   logout: () => void;
 }
-
-const DEMO_CUSTOMER: CustomerAccount = {
-  id: "cust-demo-1",
-  name: "Tanvir Ahmed",
-  phone: "01712345678",
-  email: "tanvir@example.com",
-  password: "demo1234",
-  defaultAreaId: SITE_CONFIG.deliveryAreas[0].id,
-  defaultAddress: "House 14, Road 7, Dhanmondi, Dhaka",
-  createdAt: "2026-12-01T10:00:00Z",
-};
 
 export const useAuthStore = create<AuthState>()(
   persist(
     (set, get) => ({
-      users: [DEMO_CUSTOMER],
-      currentUserId: null,
+      accessToken: null,
+      user: null,
+      loading: false,
 
-      login: (identifier, password) => {
-        const trimmed = identifier.trim();
-        const normalizedPhone = normalizeBdPhone(trimmed);
-        const lowerEmail = trimmed.toLowerCase();
-
-        const user = get().users.find(
-          (u) =>
-            normalizeBdPhone(u.phone) === normalizedPhone ||
-            (u.email && u.email.toLowerCase() === lowerEmail)
-        );
-
-        if (!user || user.password !== password) {
-          return {
-            ok: false,
-            error: "Invalid mobile number / email or password.",
-          };
+      login: async (email, password) => {
+        set({ loading: true });
+        try {
+          const res = await authApi.login({
+            email: email.trim(),
+            password,
+          });
+          set({
+            accessToken: res.accessToken,
+            user: res.user,
+            loading: false,
+          });
+          return { ok: true, user: res.user };
+        } catch (err) {
+          set({ loading: false });
+          const error =
+            err instanceof ApiError
+              ? err.message
+              : "Could not sign in. Please check your credentials.";
+          return { ok: false, error };
         }
-
-        set({ currentUserId: user.id });
-        return { ok: true };
       },
 
-      signUp: (input) => {
-        const cleanPhone = normalizeBdPhone(input.phone);
-        const cleanEmail = input.email?.trim().toLowerCase() || undefined;
-
-        const existingPhone = get().users.some(
-          (u) => normalizeBdPhone(u.phone) === cleanPhone
-        );
-        if (existingPhone) {
-          return {
-            ok: false,
-            error: "An account with this mobile number already exists. Please sign in.",
-          };
+      register: async (dto) => {
+        set({ loading: true });
+        try {
+          const res = await authApi.register(dto);
+          set({
+            accessToken: res.accessToken,
+            user: res.user,
+            loading: false,
+          });
+          return { ok: true, user: res.user };
+        } catch (err) {
+          set({ loading: false });
+          const error =
+            err instanceof ApiError
+              ? err.message
+              : "Could not create account. Please try again.";
+          return { ok: false, error };
         }
+      },
 
-        if (cleanEmail) {
-          const existingEmail = get().users.some(
-            (u) => u.email?.toLowerCase() === cleanEmail
-          );
-          if (existingEmail) {
-            return {
-              ok: false,
-              error: "An account with this email already exists. Please sign in.",
+      refreshMe: async () => {
+        const token = get().accessToken;
+        const currentUser = get().user;
+        if (!token) return null;
+        if (currentUser?.role === "seller" && !currentUser.mustChangePassword) {
+          try {
+            const insights = await sellerPortalApi.getInsights(token);
+            const accountObj =
+              insights.account && typeof insights.account === "object"
+                ? insights.account
+                : insights.seller?.account &&
+                    typeof insights.seller.account === "object"
+                  ? insights.seller.account
+                  : null;
+            const updated: ApiUser = {
+              ...currentUser,
+              fullName: accountObj?.fullName ?? currentUser.fullName,
+              email: accountObj?.email ?? currentUser.email,
+              companyName: insights.seller.companyName || currentUser.companyName,
+              sellerId: insights.seller._id,
+              canEditProducts: Boolean(
+                insights.canEditProducts ??
+                  accountObj?.canEditProducts ??
+                  insights.seller.canEditProducts
+              ),
+              mustChangePassword: Boolean(
+                accountObj?.mustChangePassword ?? currentUser.mustChangePassword
+              ),
             };
+            set({ user: updated });
+            return updated;
+          } catch (err) {
+            if (err instanceof ApiError && err.status === 401) {
+              set({ accessToken: null, user: null });
+              return null;
+            }
+            if (!(err instanceof ApiError && err.status === 403)) {
+              return null;
+            }
           }
         }
-
-        const newUser: CustomerAccount = {
-          id: `cust-${Date.now()}`,
-          name: input.name.trim(),
-          phone: cleanPhone,
-          email: cleanEmail,
-          password: input.password,
-          defaultAreaId:
-            input.defaultAreaId || SITE_CONFIG.deliveryAreas[0].id,
-          defaultAddress: input.defaultAddress?.trim() || undefined,
-          createdAt: new Date().toISOString(),
-        };
-
-        set((state) => ({
-          users: [newUser, ...state.users],
-          currentUserId: newUser.id,
-        }));
-        return { ok: true };
+        try {
+          const me = await usersApi.getMe(token);
+          set({ user: me });
+          return me;
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 401) {
+            set({ accessToken: null, user: null });
+          }
+          return null;
+        }
       },
 
-      updateProfile: (updates) =>
-        set((state) => ({
-          users: state.users.map((u) =>
-            u.id === state.currentUserId
-              ? {
-                  ...u,
-                  name: updates.name.trim(),
-                  email: updates.email?.trim().toLowerCase() || undefined,
-                  defaultAreaId: updates.defaultAreaId,
-                  defaultAddress: updates.defaultAddress?.trim() || undefined,
-                }
-              : u
-          ),
-        })),
+      updateProfile: async (dto) => {
+        const token = get().accessToken;
+        if (!token) {
+          return { ok: false, error: "Please sign in first." };
+        }
+        try {
+          const updated = await usersApi.updateMe(token, dto);
+          set({ user: updated });
+          return { ok: true, user: updated };
+        } catch (err) {
+          const error =
+            err instanceof ApiError
+              ? err.message
+              : "Could not update profile.";
+          return { ok: false, error };
+        }
+      },
 
-      logout: () => set({ currentUserId: null }),
+      changePassword: async (newPassword, confirmPassword) => {
+        const token = get().accessToken;
+        if (!token) {
+          return { ok: false, error: "Please sign in first." };
+        }
+        set({ loading: true });
+        try {
+          const res = await authApi.changePassword(token, {
+            newPassword,
+            confirmPassword,
+          });
+          set({
+            accessToken: res.accessToken,
+            user: res.user,
+            loading: false,
+          });
+          return { ok: true, user: res.user };
+        } catch (err) {
+          set({ loading: false });
+          const error =
+            err instanceof ApiError
+              ? err.message
+              : "Could not update password. Please try again.";
+          return { ok: false, error };
+        }
+      },
+
+      logout: () => set({ accessToken: null, user: null }),
     }),
     {
-      name: "aarot_customer_auth_v1",
+      name: "aarot_auth_v2",
       partialize: (state) => ({
-        users: state.users,
-        currentUserId: state.currentUserId,
+        accessToken: state.accessToken,
+        user: state.user,
       }),
     }
   )
 );
 
-export function useCurrentUser(): CustomerAccount | null {
-  const users = useAuthStore((s) => s.users);
-  const currentUserId = useAuthStore((s) => s.currentUserId);
-  if (!currentUserId) return null;
-  return users.find((u) => u.id === currentUserId) ?? null;
+export function useCurrentUser(): ApiUser | null {
+  return useAuthStore((s) => s.user);
+}
+
+export function useAccessToken(): string | null {
+  return useAuthStore((s) => s.accessToken);
+}
+
+export function useIsAdmin(): boolean {
+  return useAuthStore((s) => s.user?.role === "admin");
+}
+
+export function useIsSeller(): boolean {
+  return useAuthStore((s) => s.user?.role === "seller");
 }

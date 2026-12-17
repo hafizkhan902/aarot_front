@@ -1,55 +1,101 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import { Check } from "lucide-react";
-import { useAppDataStore } from "@/stores/appDataStore";
-import { orderLookupSchema } from "@/lib/validation";
-import { formatShortDate, formatTk } from "@/lib/format";
+import { useAccessToken } from "@/stores/authStore";
+import { useToastStore } from "@/stores/toastStore";
+import { ApiError, ordersApi } from "@/lib/api-client";
+import type { ApiOrderStatus, BuyerOrder } from "@/lib/api-types";
+import { formatPaymentMethod, formatShortDate, formatTk } from "@/lib/format";
 import { Breadcrumb } from "@/components/ui/Breadcrumb";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
-import { OrderStatusBadge } from "@/components/ui/Badge";
-import type { Order, OrderStatus } from "@/lib/types";
+import { ExpressBadge, OrderStatusBadge } from "@/components/ui/Badge";
 
-const STEPS: { key: OrderStatus; label: string; hint: string }[] = [
-  { key: "new", label: "Order placed", hint: "Received and awaiting owner check" },
-  { key: "confirmed", label: "Confirmed", hint: "Stock verified with wholesale seller" },
-  { key: "shipped", label: "Shipped", hint: "Dispatched after 8:00 PM market close" },
-  { key: "delivered", label: "Delivered", hint: "Parcel handed over to customer" },
+const STEPS: { key: ApiOrderStatus; label: string; hint: string }[] = [
+  { key: "pending", label: "Pending", hint: "Order submitted and awaiting confirmation" },
+  { key: "confirmed", label: "Confirmed", hint: "Wholesale stock confirmed" },
+  { key: "processing", label: "Processing", hint: "Packing & wholesale invoice preparation" },
+  { key: "shipped", label: "Shipped", hint: "Dispatched to delivery carrier" },
+  { key: "delivered", label: "Delivered", hint: "Order delivered to buyer" },
 ];
 
 export function OrderLookupClient() {
-  const lookupOrder = useAppDataStore((s) => s.lookupOrder);
+  const accessToken = useAccessToken();
+  const showToast = useToastStore((s) => s.showToast);
 
-  const [orderNumber, setOrderNumber] = useState("");
-  const [phone, setPhone] = useState("");
-  const [errors, setErrors] = useState<{ orderNumber?: string; phone?: string }>({});
+  const [query, setQuery] = useState("");
+  const [error, setError] = useState("");
   const [notFound, setNotFound] = useState(false);
-  const [foundOrder, setFoundOrder] = useState<Order | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [foundOrder, setFoundOrder] = useState<BuyerOrder | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setNotFound(false);
+    setError("");
 
-    const parsed = orderLookupSchema.safeParse({ orderNumber, phone });
-    if (!parsed.success) {
-      const next: { orderNumber?: string; phone?: string } = {};
-      for (const issue of parsed.error.issues) {
-        const k = issue.path[0] as "orderNumber" | "phone";
-        if (k && !next[k]) next[k] = issue.message;
+    const trimmed = query.trim();
+    if (!trimmed) {
+      setError("Enter your order number or order ID.");
+      return;
+    }
+
+    if (!accessToken) {
+      setError("Please sign in to look up your orders.");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      let match: BuyerOrder | null = null;
+      if (/^[0-9a-fA-F]{24}$/.test(trimmed)) {
+        match = await ordersApi.getById(accessToken, trimmed);
+      } else {
+        const res = await ordersApi.list(accessToken, {
+          page: 1,
+          limit: 20,
+          search: trimmed,
+        });
+        match =
+          res.items.find(
+            (o) => o.orderNumber.toUpperCase() === trimmed.toUpperCase()
+          ) ??
+          res.items[0] ??
+          null;
       }
-      setErrors(next);
-      return;
-    }
 
-    setErrors({});
-    const match = lookupOrder(parsed.data.orderNumber, parsed.data.phone);
-    if (!match) {
+      if (!match) {
+        setFoundOrder(null);
+        setNotFound(true);
+      } else {
+        setFoundOrder(match);
+      }
+    } catch (err) {
       setFoundOrder(null);
-      setNotFound(true);
-      return;
+      if (err instanceof ApiError && err.status === 404) {
+        setNotFound(true);
+      } else {
+        setError(err instanceof ApiError ? err.message : "Lookup failed.");
+      }
+    } finally {
+      setLoading(false);
     }
-    setFoundOrder(match);
+  };
+
+  const handleCancel = async () => {
+    if (!accessToken || !foundOrder) return;
+    try {
+      const updated = await ordersApi.cancel(accessToken, foundOrder._id);
+      setFoundOrder(updated);
+      showToast(`Order ${updated.orderNumber} cancelled`);
+    } catch (err) {
+      showToast(
+        err instanceof ApiError ? err.message : "Could not cancel order",
+        "error"
+      );
+    }
   };
 
   const activeStepIdx = foundOrder
@@ -70,56 +116,44 @@ export function OrderLookupClient() {
           Track your order
         </h1>
         <p className="mt-1.5 text-[15px] text-slate-600">
-          Enter your order number and the mobile number used at checkout.
+          Search your wholesale order by order number, PO number, or order ID.
         </p>
+
+        {!accessToken ? (
+          <div className="mt-4 rounded-[8px] border border-line-300 bg-porcelain-100 p-4 text-[14px]">
+            <p className="text-ink-900">
+              Sign in with your buyer account to track orders.
+            </p>
+            <Link
+              href="/account/login"
+              className="mt-2 inline-block font-semibold text-green-600 hover:underline"
+            >
+              Go to Sign In →
+            </Link>
+          </div>
+        ) : null}
 
         <form onSubmit={handleSubmit} noValidate className="mt-5 flex flex-col gap-4">
           <Input
-            id="lookup-order-number"
-            label="Order number"
+            id="lookup-query"
+            label="Order number, PO number, or Order ID"
             required
-            placeholder="e.g., ART-261208-4821"
-            value={orderNumber}
-            onChange={(e) => setOrderNumber(e.target.value)}
-            error={errors.orderNumber}
+            placeholder="e.g., ORD-2026-0001"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            error={error}
           />
-          <Input
-            id="lookup-phone"
-            label="Mobile number"
-            required
-            type="tel"
-            inputMode="tel"
-            placeholder="01712345678"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            error={errors.phone}
-          />
-          <Button type="submit" variant="primary" fullWidth>
+          <Button type="submit" variant="primary" fullWidth isLoading={loading}>
             Check order status
           </Button>
         </form>
-
-        <p className="mt-3 text-[12px] text-slate-600">
-          Demo lookup sample: Order{" "}
-          <button
-            type="button"
-            onClick={() => {
-              setOrderNumber("ART-261208-4821");
-              setPhone("01712345678");
-            }}
-            className="font-semibold text-green-600 hover:underline cursor-pointer"
-          >
-            ART-261208-4821 / 01712345678
-          </button>
-        </p>
 
         {notFound ? (
           <div
             role="alert"
             className="mt-5 rounded-[8px] border border-brick-600 bg-surface p-4 text-[14px] text-brick-600"
           >
-            No order matched that order number and phone combination. Please
-            check both fields and try again.
+            No matching order was found on your account.
           </div>
         ) : null}
 
@@ -132,13 +166,15 @@ export function OrderLookupClient() {
                   {foundOrder.orderNumber}
                 </p>
               </div>
-              <OrderStatusBadge status={foundOrder.status} />
+              <div className="flex flex-wrap items-center gap-2">
+                {foundOrder.isExpress ? <ExpressBadge /> : null}
+                <OrderStatusBadge status={foundOrder.status} />
+              </div>
             </div>
 
             {foundOrder.status === "cancelled" ? (
               <div className="mt-4 rounded-[8px] border border-brick-600 bg-porcelain-100 p-4 text-[14px] text-brick-600">
-                This order was cancelled. Contact support on WhatsApp if you
-                have questions.
+                This order was cancelled.
               </div>
             ) : (
               <ol className="mt-5 flex flex-col gap-3">
@@ -178,12 +214,12 @@ export function OrderLookupClient() {
               </p>
               <ul className="divide-y divide-line-300">
                 {foundOrder.items.map((item, i) => (
-                  <li key={`${item.productId}-${i}`} className="flex justify-between py-2">
+                  <li key={`${item.product}-${i}`} className="flex justify-between py-2">
                     <span className="text-ink-900">
                       {item.name} × {item.quantity}
                     </span>
                     <span className="font-semibold text-ink-900">
-                      {formatTk(item.unitPriceTk * item.quantity)}
+                      {formatTk(item.lineTotal)}
                     </span>
                   </li>
                 ))}
@@ -191,9 +227,40 @@ export function OrderLookupClient() {
               <div className="mt-2 flex justify-between border-t border-line-300 pt-2.5 text-[16px]">
                 <span className="font-semibold text-ink-900">Total</span>
                 <span className="font-price text-[18px] text-ink-900">
-                  {formatTk(foundOrder.totalTk)}
+                  {formatTk(foundOrder.totalAmount)}
                 </span>
               </div>
+              <p className="mt-2 text-[13px] text-slate-600">
+                Payment:{" "}
+                <strong className="text-ink-900">
+                  {formatPaymentMethod(foundOrder.paymentMethod)}
+                </strong>
+                {foundOrder.advanceAmount && foundOrder.advanceAmount > 0
+                  ? ` · Advance: ${formatTk(foundOrder.advanceAmount)}`
+                  : ""}
+                {foundOrder.codDueAmount && foundOrder.codDueAmount > 0
+                  ? ` · COD due: ${formatTk(foundOrder.codDueAmount)}`
+                  : ""}
+                {foundOrder.paymentSenderNumber
+                  ? ` · From ${foundOrder.paymentSenderNumber}`
+                  : ""}
+                {foundOrder.paymentTransactionId
+                  ? ` · TrxID: ${foundOrder.paymentTransactionId}`
+                  : ""}
+              </p>
+
+              {(foundOrder.status === "pending" ||
+                foundOrder.status === "confirmed") && (
+                <div className="mt-4">
+                  <Button
+                    variant="danger-outline"
+                    size="sm"
+                    onClick={handleCancel}
+                  >
+                    Cancel order
+                  </Button>
+                </div>
+              )}
             </div>
           </div>
         ) : null}

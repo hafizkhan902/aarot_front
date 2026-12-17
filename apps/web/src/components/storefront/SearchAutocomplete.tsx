@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Search, X } from "lucide-react";
+import { ArrowRight, Package, Search, X } from "lucide-react";
 import { useAppDataStore } from "@/stores/appDataStore";
 import { searchCategories, searchProducts } from "@/lib/search";
 import { formatTk } from "@/lib/format";
@@ -19,7 +19,7 @@ interface SearchAutocompleteProps {
 
 export function SearchAutocomplete({
   initialValue = "",
-  placeholder = "Search mugs, kettle, geyser, frying pan...",
+  placeholder = "Search products, SKU, or category...",
   id = "catalog-search",
   variant = "navbar",
   onNavigate,
@@ -181,16 +181,19 @@ export function SearchAutocomplete({
                     className="flex items-center gap-3 px-3 py-2.5 transition-colors duration-150 hover:bg-porcelain-100"
                   >
                     <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-[8px] border border-line-300 bg-porcelain-100">
-                      <Image
-                        src={
-                          product.images[0]?.url ||
-                          "/images/products/ceramic-mug-set.jpg"
-                        }
-                        alt={product.images[0]?.alt || product.name}
-                        fill
-                        sizes="44px"
-                        className="object-cover"
-                      />
+                      {product.images[0]?.url ? (
+                        <Image
+                          src={product.images[0].url}
+                          alt={product.images[0].alt || product.name}
+                          fill
+                          sizes="44px"
+                          className="object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center text-slate-600">
+                          <Package className="h-5 w-5" aria-hidden="true" />
+                        </div>
+                      )}
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[14px] font-semibold text-ink-900">

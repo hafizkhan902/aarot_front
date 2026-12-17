@@ -2,7 +2,8 @@
 
 import React, { useEffect, useState } from "react";
 import { ArrowUp } from "lucide-react";
-import { SITE_CONFIG } from "@/lib/config";
+import { useSiteSettingsStore } from "@/stores/siteSettingsStore";
+import { buildWhatsAppUrl } from "@/lib/format";
 
 function WhatsAppIcon({ className = "h-6 w-6" }: { className?: string }) {
   return (
@@ -19,6 +20,7 @@ function WhatsAppIcon({ className = "h-6 w-6" }: { className?: string }) {
 
 export function FloatingActions() {
   const [showScrollTop, setShowScrollTop] = useState(false);
+  const settings = useSiteSettingsStore((s) => s.settings);
 
   useEffect(() => {
     const onScroll = () => {
@@ -32,6 +34,10 @@ export function FloatingActions() {
   const scrollToTop = () => {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
+
+  const whatsappUrl = buildWhatsAppUrl(settings?.socialLinks?.whatsapp);
+
+  if (!showScrollTop && !whatsappUrl) return null;
 
   return (
     <div
@@ -50,18 +56,18 @@ export function FloatingActions() {
         </button>
       ) : null}
 
-      <a
-        href={`https://wa.me/${SITE_CONFIG.ownerWhatsApp}?text=${encodeURIComponent(
-          `Hello ${SITE_CONFIG.name}, I have a question about a product.`
-        )}`}
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label="Chat with owner on WhatsApp"
-        title="Chat on WhatsApp"
-        className="flex h-[50px] w-[50px] items-center justify-center rounded-full border border-green-600 bg-green-600 text-white transition-colors duration-150 hover:brightness-95"
-      >
-        <WhatsAppIcon className="h-6 w-6" />
-      </a>
+      {whatsappUrl ? (
+        <a
+          href={whatsappUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Chat on WhatsApp"
+          title="Chat on WhatsApp"
+          className="flex h-[50px] w-[50px] items-center justify-center rounded-full border border-green-600 bg-green-600 text-white transition-colors duration-150 hover:brightness-95"
+        >
+          <WhatsAppIcon className="h-6 w-6" />
+        </a>
+      ) : null}
     </div>
   );
 }

@@ -2,30 +2,34 @@
 
 import React, { useRef, useState } from "react";
 import Image from "next/image";
-import { ChevronLeft, ChevronRight, X, ZoomIn } from "lucide-react";
+import { ChevronLeft, ChevronRight, Package, X, ZoomIn } from "lucide-react";
 import type { ProductImage } from "@/lib/types";
 
 export function ProductGallery({ images }: { images: ProductImage[] }) {
-  const safeImages =
-    images.length > 0
-      ? images
-      : [{ url: "/images/products/ceramic-mug-set.jpg", alt: "Product photo" }];
-
   const [activeIdx, setActiveIdx] = useState(0);
   const [zoomOpen, setZoomOpen] = useState(false);
   const touchStartX = useRef<number | null>(null);
 
+  if (images.length === 0) {
+    return (
+      <div className="flex aspect-square w-full flex-col items-center justify-center gap-2 rounded-[12px] border border-line-300 bg-porcelain-100 text-slate-600">
+        <Package className="h-14 w-14" aria-hidden="true" />
+        <p className="text-[13px]">No product image uploaded</p>
+      </div>
+    );
+  }
+
   const goPrev = () =>
-    setActiveIdx((i) => (i === 0 ? safeImages.length - 1 : i - 1));
+    setActiveIdx((i) => (i === 0 ? images.length - 1 : i - 1));
   const goNext = () =>
-    setActiveIdx((i) => (i === safeImages.length - 1 ? 0 : i + 1));
+    setActiveIdx((i) => (i === images.length - 1 ? 0 : i + 1));
 
   const handleTouchStart = (e: React.TouchEvent) => {
     touchStartX.current = e.touches[0]?.clientX ?? null;
   };
 
   const handleTouchEnd = (e: React.TouchEvent) => {
-    if (touchStartX.current === null || safeImages.length <= 1) return;
+    if (touchStartX.current === null || images.length <= 1) return;
     const endX = e.changedTouches[0]?.clientX ?? touchStartX.current;
     const delta = endX - touchStartX.current;
     if (Math.abs(delta) > 40) {
@@ -35,11 +39,10 @@ export function ProductGallery({ images }: { images: ProductImage[] }) {
     touchStartX.current = null;
   };
 
-  const current = safeImages[activeIdx] ?? safeImages[0];
+  const current = images[activeIdx] ?? images[0];
 
   return (
     <div className="flex flex-col gap-3">
-      {/* Main Image */}
       <div
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
@@ -63,7 +66,7 @@ export function ProductGallery({ images }: { images: ProductImage[] }) {
           <ZoomIn className="h-5 w-5" aria-hidden="true" />
         </button>
 
-        {safeImages.length > 1 ? (
+        {images.length > 1 ? (
           <>
             <button
               type="button"
@@ -85,10 +88,9 @@ export function ProductGallery({ images }: { images: ProductImage[] }) {
         ) : null}
       </div>
 
-      {/* Thumbnails */}
-      {safeImages.length > 1 ? (
+      {images.length > 1 ? (
         <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
-          {safeImages.map((img, idx) => (
+          {images.map((img, idx) => (
             <button
               key={`${img.url}-${idx}`}
               type="button"
@@ -114,7 +116,6 @@ export function ProductGallery({ images }: { images: ProductImage[] }) {
         </div>
       ) : null}
 
-      {/* Fullscreen Zoom Modal */}
       {zoomOpen ? (
         <div
           role="dialog"

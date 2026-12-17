@@ -1,10 +1,14 @@
+"use client";
+
 import React from "react";
 import Link from "next/link";
-import { INITIAL_CATEGORIES } from "@/lib/catalog";
 import { StorefrontShell } from "@/components/storefront/StorefrontShell";
 import { SearchAutocomplete } from "@/components/storefront/SearchAutocomplete";
+import { useAppDataStore } from "@/stores/appDataStore";
 
 export default function NotFound() {
+  const categories = useAppDataStore((s) => s.categories);
+
   return (
     <StorefrontShell>
       <div className="mx-auto max-w-[720px] px-4 py-12 sm:px-5">
@@ -16,25 +20,27 @@ export default function NotFound() {
             We could not find that page
           </h1>
           <p className="mt-2 text-[15px] text-slate-600">
-            The product or link may have moved. Search our catalog or jump to a
-            category below.
+            The product or link may have moved. Search our catalog or return to
+            the storefront.
           </p>
 
           <div className="mx-auto mt-5 max-w-[480px] text-left">
             <SearchAutocomplete id="notfound-search-input" variant="page" />
           </div>
 
-          <div className="mt-6 flex flex-wrap justify-center gap-2">
-            {INITIAL_CATEGORIES.map((cat) => (
-              <Link
-                key={cat.id}
-                href={`/category/${cat.slug}`}
-                className="inline-flex min-h-[44px] items-center rounded-[8px] border border-line-300 bg-porcelain-100 px-3.5 text-[14px] font-semibold text-green-600 hover:border-green-600"
-              >
-                {cat.name}
-              </Link>
-            ))}
-          </div>
+          {categories.length > 0 ? (
+            <div className="mt-6 flex flex-wrap justify-center gap-2">
+              {categories.map((cat) => (
+                <Link
+                  key={cat.id}
+                  href={`/category/${cat.slug}`}
+                  className="inline-flex min-h-[44px] items-center rounded-[8px] border border-line-300 bg-porcelain-100 px-3.5 text-[14px] font-semibold text-green-600 hover:border-green-600"
+                >
+                  {cat.name}
+                </Link>
+              ))}
+            </div>
+          ) : null}
 
           <div className="mt-6">
             <Link

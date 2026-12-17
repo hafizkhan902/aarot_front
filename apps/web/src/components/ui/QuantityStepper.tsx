@@ -7,6 +7,7 @@ interface QuantityStepperProps {
   value: number;
   min?: number;
   max?: number;
+  step?: number;
   onChange: (next: number) => void;
   disabled?: boolean;
   label?: string;
@@ -16,14 +17,16 @@ interface QuantityStepperProps {
 export function QuantityStepper({
   value,
   min = 1,
-  max = 99,
+  max = 9999,
+  step = 1,
   onChange,
   disabled = false,
   label = "Quantity",
   size = "md",
 }: QuantityStepperProps) {
-  const canDecrement = !disabled && value > min;
-  const canIncrement = !disabled && value < max;
+  const safeStep = Math.max(1, step);
+  const canDecrement = !disabled && value - safeStep >= min;
+  const canIncrement = !disabled && value + safeStep <= max;
 
   const isSmall = size === "sm";
 
@@ -35,7 +38,7 @@ export function QuantityStepper({
     >
       <button
         type="button"
-        onClick={() => canDecrement && onChange(value - 1)}
+        onClick={() => canDecrement && onChange(value - safeStep)}
         disabled={!canDecrement}
         aria-label="Decrease quantity"
         className={[
@@ -61,7 +64,7 @@ export function QuantityStepper({
       </span>
       <button
         type="button"
-        onClick={() => canIncrement && onChange(value + 1)}
+        onClick={() => canIncrement && onChange(value + safeStep)}
         disabled={!canIncrement}
         aria-label="Increase quantity"
         className={[

@@ -9,6 +9,7 @@ import { ProductCard } from "./ProductCard";
 import { Button } from "@/components/ui/Button";
 import { Drawer } from "@/components/ui/Drawer";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { ProductGridSkeleton } from "@/components/ui/Skeleton";
 
 type SortOption = "newest" | "price_asc" | "price_desc";
 
@@ -23,6 +24,7 @@ const PRICE_PRESETS = [
 export function CategoryListingClient({ slug }: { slug: string }) {
   const categories = useAppDataStore((s) => s.categories);
   const products = useAppDataStore((s) => s.products);
+  const catalogLoaded = useAppDataStore((s) => s.catalogLoaded);
 
   const isAll = slug === "all";
   const category = categories.find((c) => c.slug === slug);
@@ -60,6 +62,14 @@ export function CategoryListingClient({ slug }: { slug: string }) {
     });
   }, [activeProducts, isAll, slug, inStockOnly, minPrice, maxPrice, sortBy]);
 
+  if (!catalogLoaded) {
+    return (
+      <div className="mx-auto max-w-[1280px] px-4 py-8 sm:px-5 lg:px-6">
+        <ProductGridSkeleton count={8} />
+      </div>
+    );
+  }
+
   if (!isAll && !category) {
     return (
       <div className="mx-auto max-w-[1280px] px-4 py-8 sm:px-5 lg:px-6">
@@ -87,7 +97,7 @@ export function CategoryListingClient({ slug }: { slug: string }) {
 
   const title = isAll ? "All Products" : category!.name;
   const description = isAll
-    ? "Complete wholesale catalog across crockery, kitchen tools, mugs, appliances, and water heaters."
+    ? "Browse all active wholesale products."
     : category!.description;
 
   const hasFilters = Boolean(minPrice || maxPrice || inStockOnly);

@@ -4,22 +4,24 @@ import React from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { Trash2 } from "lucide-react";
+import { Package, Trash2 } from "lucide-react";
 import { getCartSubtotal, useCartStore } from "@/stores/cartStore";
+import { useSiteSettingsStore } from "@/stores/siteSettingsStore";
 import { useMounted } from "@/lib/useMounted";
 import { Breadcrumb } from "@/components/ui/Breadcrumb";
 import { Button } from "@/components/ui/Button";
 import { QuantityStepper } from "@/components/ui/QuantityStepper";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { formatTk } from "@/lib/format";
-import { SITE_CONFIG } from "@/lib/config";
 
 export function CartPageClient() {
   const router = useRouter();
-  const { items, updateQuantity, removeItem } = useCartStore();
+  const { items, serverSummary, updateQuantity, removeItem } = useCartStore();
+  const settings = useSiteSettingsStore((s) => s.settings);
   const hydrated = useMounted();
-  const subtotal = getCartSubtotal(items);
-  const minDelivery = SITE_CONFIG.deliveryAreas[0].feeTk;
+  const subtotal = serverSummary?.subtotal ?? getCartSubtotal(items);
+  const currencySymbol = settings?.currencySymbol || "Tk";
+  const shippingFee = settings?.defaultShippingFee ?? 0;
 
   return (
     <div className="mx-auto max-w-[1280px] px-4 py-6 sm:px-5 lg:px-6 lg:py-8">
@@ -57,13 +59,19 @@ export function CartPageClient() {
                       href={`/product/${item.slug}`}
                       className="relative h-20 w-20 shrink-0 overflow-hidden rounded-[8px] border border-line-300 bg-porcelain-100"
                     >
-                      <Image
-                        src={item.image}
-                        alt={item.name}
-                        fill
-                        sizes="80px"
-                        className="object-cover"
-                      />
+                      {item.image ? (
+                        <Image
+                          src={item.image}
+                          alt={item.name}
+                          fill
+                          sizes="80px"
+                          className="object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center text-slate-600">
+                          <Package className="h-7 w-7" aria-hidden="true" />
+                        </div>
+                      )}
                     </Link>
                     <div className="min-w-0 flex-1">
                       <Link
@@ -80,8 +88,9 @@ export function CartPageClient() {
                       <p className="mt-1 text-[14px] text-slate-600">
                         Unit price:{" "}
                         <strong className="font-semibold text-ink-900">
-                          {formatTk(item.unitPriceTk)}
+                          {formatTk(item.unitPriceTk, currencySymbol)}
                         </strong>
+                        {item.unit ? ` / ${item.unit}` : ""}
                       </p>
                     </div>
                   </div>
@@ -90,13 +99,15 @@ export function CartPageClient() {
                     <QuantityStepper
                       value={item.quantity}
                       min={item.minOrderQty}
+                      max={item.stockQuantity ?? 9999}
+                      step={item.orderIncrement ?? 1}
                       onChange={(next) =>
                         updateQuantity(item.productId, item.variantId, next)
                       }
                       label={`Quantity for ${item.name}`}
                     />
                     <span className="font-price min-w-[84px] text-right text-[18px] text-ink-900">
-                      {formatTk(item.unitPriceTk * item.quantity)}
+                      {formatTk(item.unitPriceTk * item.quantity, currencySymbol)}
                     </span>
                     <button
                       type="button"
@@ -118,17 +129,29 @@ export function CartPageClient() {
               <div className="flex justify-between">
                 <span className="text-slate-600">Subtotal</span>
                 <span className="font-semibold text-ink-900">
-                  {formatTk(subtotal)}
+                  {formatTk(subtotal, currencySymbol)}
                 </span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-600">Estimated delivery</span>
-                <span className="text-ink-900">From {formatTk(minDelivery)}</span>
-              </div>
+              {serverSummary && serverSummary.totalSavings > 0 ? (
+                <div className="flex justify-between text-green-600">
+                  <span>Bulk tier savings</span>
+                  <span className="font-semibold">
+                    −{formatTk(serverSummary.totalSavings, currencySymbol)}
+                  </span>
+                </div>
+              ) : null}
+              {settings ? (
+                <div className="flex justify-between">
+                  <span className="text-slate-600">Estimated shipping</span>
+                  <span className="text-ink-900">
+                    {formatTk(shippingFee, currencySymbol)}
+                  </span>
+                </div>
+              ) : null}
               <div className="mt-2 flex justify-between border-t border-line-300 pt-3">
                 <span className="font-semibold text-ink-900">Estimated total</span>
                 <span className="font-price text-[22px] text-ink-900">
-                  {formatTk(subtotal + minDelivery)}
+                  {formatTk(subtotal + shippingFee, currencySymbol)}
                 </span>
               </div>
             </div>

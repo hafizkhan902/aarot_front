@@ -1,20 +1,38 @@
 import type { MetadataRoute } from "next";
-import { SITE_CONFIG } from "@/lib/config";
+import {
+  getServerSiteSettings,
+  resolveCanonicalBaseUrl,
+} from "@/lib/seo-server";
 
-export default function robots(): MetadataRoute.Robots {
+export const dynamic = "force-dynamic";
+
+const DEFAULT_DISALLOW = [
+  "/account",
+  "/admin",
+  "/seller",
+  "/cart",
+  "/checkout",
+  "/order-confirmation",
+  "/order-lookup",
+];
+
+export default async function robots(): Promise<MetadataRoute.Robots> {
+  const settings = await getServerSiteSettings();
+  const baseUrl = resolveCanonicalBaseUrl(settings);
+  const seo = settings?.seo;
+  const disallow =
+    seo?.robotsDisallowPaths && seo.robotsDisallowPaths.length > 0
+      ? seo.robotsDisallowPaths
+      : DEFAULT_DISALLOW;
+
   return {
     rules: {
       userAgent: "*",
       allow: "/",
-      disallow: [
-        "/account",
-        "/admin",
-        "/cart",
-        "/checkout",
-        "/order-confirmation",
-        "/order-lookup",
-      ],
+      disallow,
     },
-    sitemap: `${SITE_CONFIG.url}/sitemap.xml`,
+    ...(seo?.sitemapEnabled === false
+      ? {}
+      : { sitemap: `${baseUrl}/sitemap.xml` }),
   };
 }

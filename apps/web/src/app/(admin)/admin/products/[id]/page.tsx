@@ -1,23 +1,35 @@
 "use client";
 
-import React, { use, useEffect, useState } from "react";
+import React, { use, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { Upload } from "lucide-react";
+import { useAccessToken, useIsAdmin } from "@/stores/authStore";
 import { useAppDataStore } from "@/stores/appDataStore";
 import { useToastStore } from "@/stores/toastStore";
+import {
+  ApiError,
+  adminCategoriesApi,
+  adminProductsApi,
+  adminSellersApi,
+} from "@/lib/api-client";
+import type {
+  ApiCategory,
+  ApiSeller,
+  CreateProductDto,
+  PricingTierDto,
+  SeoMetadata,
+} from "@/lib/api-types";
+import { resolveApiCategorySector } from "@/lib/mappers";
+import { isSectorSlug, SECTORS, type SectorSlug } from "@/lib/sectors";
+import { useMounted } from "@/lib/useMounted";
 import { Button } from "@/components/ui/Button";
 import { Input, Select, Textarea } from "@/components/ui/Input";
-import type { Product, StockStatus } from "@/lib/types";
-
-function slugify(text: string): string {
-  return text
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-}
+import { ProductImageUploader } from "@/components/ui/ProductImageUploader";
+import {
+  cleanSeoMetadataPayload,
+  SeoMetadataFields,
+} from "@/components/admin/SeoMetadataFields";
+import { useSiteSettingsStore } from "@/stores/siteSettingsStore";
 
 export default function AdminProductEditorPage({
   params,
@@ -26,134 +38,261 @@ export default function AdminProductEditorPage({
 }) {
   const { id } = use(params);
   const router = useRouter();
-  const { adminAuthenticated, products, categories, upsertProduct } =
-    useAppDataStore();
+  const hydrated = useMounted();
+  const accessToken = useAccessToken();
+  const isAdmin = useIsAdmin();
+  const fetchCatalog = useAppDataStore((s) => s.fetchCatalog);
+  const siteSettings = useSiteSettingsStore((s) => s.settings);
   const showToast = useToastStore((s) => s.showToast);
 
   const isNew = id === "new";
-  const existing = isNew ? undefined : products.find((p) => p.id === id);
 
-  const [name, setName] = useState(existing?.name ?? "");
-  const [categorySlug, setCategorySlug] = useState(
-    existing?.categorySlug ?? categories[0]?.slug ?? "mugs"
-  );
-  const [seller, setSeller] = useState(
-    existing?.seller ?? "Chawkbazar Crockery House"
-  );
-  const [priceTk, setPriceTk] = useState(
-    existing ? String(existing.priceTk) : ""
-  );
-  const [compareAtPriceTk, setCompareAtPriceTk] = useState(
-    existing?.compareAtPriceTk ? String(existing.compareAtPriceTk) : ""
-  );
-  const [stockStatus, setStockStatus] = useState<StockStatus>(
-    existing?.stockStatus ?? "in_stock"
-  );
-  const [minOrderQty, setMinOrderQty] = useState(
-    existing?.minOrderQty ? String(existing.minOrderQty) : "1"
-  );
-  const [bulkPriceNote, setBulkPriceNote] = useState(
-    existing?.bulkPriceNote ?? ""
-  );
-  const [warrantyNote, setWarrantyNote] = useState(
-    existing?.warrantyNote ?? ""
-  );
-  const [shortDescription, setShortDescription] = useState(
-    existing?.shortDescription ?? ""
-  );
-  const [specsText, setSpecsText] = useState(
-    existing
-      ? existing.specs.map((s) => `${s.label}: ${s.value}`).join("\n")
-      : "Material: \nCapacity / Size: "
-  );
-  const [isFeatured, setIsFeatured] = useState(existing?.isFeatured ?? false);
-  const [isActive, setIsActive] = useState(existing?.isActive ?? true);
-  const [imageUrl, setImageUrl] = useState(
-    existing?.images[0]?.url ?? "/images/products/ceramic-mug-set.jpg"
-  );
+  const [categories, setCategories] = useState<ApiCategory[]>([]);
+  const [sellers, setSellers] = useState<ApiSeller[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
+  const [sector, setSector] = useState<SectorSlug>("khaddo");
+  const [sku, setSku] = useState("");
+  const [name, setName] = useState("");
+  const [slug, setSlug] = useState("");
+  const [description, setDescription] = useState("");
+  const [categoryId, setCategoryId] = useState("");
+  const [unit, setUnit] = useState("piece");
+  const [packSize, setPackSize] = useState("1");
+  const [moq, setMoq] = useState("1");
+  const [orderIncrement, setOrderIncrement] = useState("1");
+  const [basePrice, setBasePrice] = useState("");
+  const [codAdvancePercent, setCodAdvancePercent] = useState("");
+  const [stockQuantity, setStockQuantity] = useState("0");
+  const [tiersText, setTiersText] = useState("");
+  const [images, setImages] = useState<string[]>([]);
+  const [tagsText, setTagsText] = useState("");
+  const [sellerId, setSellerId] = useState("");
+  const [sellerSku, setSellerSku] = useState("");
+  const [costPrice, setCostPrice] = useState("");
+  const [internalNotes, setInternalNotes] = useState("");
+  const [isActive, setIsActive] = useState(true);
+  const [seo, setSeo] = useState<SeoMetadata>({});
+
   useEffect(() => {
-    if (!adminAuthenticated) router.replace("/admin/login");
-  }, [adminAuthenticated, router]);
-
-  if (!adminAuthenticated) return null;
-
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      showToast("Please select a valid image file", "error");
+    if (!hydrated) return;
+    if (!accessToken || !isAdmin) {
+      router.replace("/admin/login");
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setImageUrl(reader.result);
-        showToast("Photo attached (ready to save)");
+
+    let cancelled = false;
+    async function load() {
+      if (!accessToken) return;
+      setLoading(true);
+      try {
+        const [cats, sellersRes, prod] = await Promise.all([
+          adminCategoriesApi.list(accessToken, { includeInactive: "true" }),
+          adminSellersApi.list(accessToken, { page: 1, limit: 100 }),
+          isNew
+            ? Promise.resolve(null)
+            : adminProductsApi.getById(accessToken, id),
+        ]);
+        if (cancelled) return;
+        setCategories(cats);
+        setSellers(sellersRes.items);
+
+        if (prod) {
+          const prodCatId =
+            typeof prod.category === "object" && prod.category
+              ? prod.category._id
+              : String(prod.category ?? "");
+          const matchedCat = cats.find((c) => c._id === prodCatId);
+          const resolvedSector =
+            (prod.sector && isSectorSlug(prod.sector)
+              ? prod.sector
+              : undefined) ??
+            (matchedCat ? resolveApiCategorySector(matchedCat) : undefined) ??
+            "khaddo";
+
+          setSector(resolvedSector);
+          setSku(prod.sku);
+          setName(prod.name);
+          setSlug(prod.slug);
+          setDescription(prod.description ?? "");
+          setCategoryId(prodCatId);
+          setUnit(prod.unit);
+          setPackSize(String(prod.packSize));
+          setMoq(String(prod.moq));
+          setOrderIncrement(String(prod.orderIncrement));
+          setBasePrice(String(prod.basePrice));
+          setCodAdvancePercent(
+            typeof prod.codAdvancePercent === "number" &&
+              prod.codAdvancePercent > 0
+              ? String(prod.codAdvancePercent)
+              : ""
+          );
+          setStockQuantity(String(prod.stockQuantity));
+          setTiersText(
+            (prod.pricingTiers ?? [])
+              .map(
+                (t) =>
+                  `${t.minQuantity}:${t.maxQuantity ?? ""}:${t.unitPrice}`
+              )
+              .join("\n")
+          );
+          setImages(prod.images ?? []);
+          setTagsText((prod.tags ?? []).join(", "));
+          setSellerId(
+            prod.seller && typeof prod.seller === "object"
+              ? prod.seller._id
+              : ""
+          );
+          setSellerSku(prod.sellerSku ?? "");
+          setCostPrice(
+            typeof prod.costPrice === "number" ? String(prod.costPrice) : ""
+          );
+          setInternalNotes(prod.internalNotes ?? "");
+          setIsActive(prod.isActive);
+          setSeo(prod.seo ?? {});
+        } else {
+          const defaultCat =
+            cats.find((c) => resolveApiCategorySector(c) === "khaddo") ??
+            cats[0];
+          if (defaultCat) {
+            setCategoryId(defaultCat._id);
+          }
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(
+            err instanceof ApiError ? err.message : "Failed to load product data."
+          );
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
       }
+    }
+    load();
+    return () => {
+      cancelled = true;
     };
-    reader.readAsDataURL(file);
+  }, [hydrated, accessToken, isAdmin, id, isNew, router]);
+
+  // Filter categories to match selected Sector (also show unassigned categories so admins aren't blocked during migration)
+  const sectorFilteredCategories = useMemo(() => {
+    const exact = categories.filter(
+      (c) => resolveApiCategorySector(c) === sector
+    );
+    const unassigned = categories.filter((c) => !resolveApiCategorySector(c));
+    return exact.length > 0 ? [...exact, ...unassigned] : categories;
+  }, [categories, sector]);
+
+  const handleSectorChange = (nextSector: SectorSlug) => {
+    setSector(nextSector);
+    const firstMatch = categories.find(
+      (c) => resolveApiCategorySector(c) === nextSector
+    );
+    if (firstMatch) {
+      setCategoryId(firstMatch._id);
+    } else if (
+      !categories.some(
+        (c) => c._id === categoryId && !resolveApiCategorySector(c)
+      )
+    ) {
+      setCategoryId(categories[0]?._id ?? "");
+    }
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  if (!hydrated || !accessToken || !isAdmin) return null;
+
+  const parsePricingTiers = (): PricingTierDto[] => {
+    return tiersText
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const [minStr, maxStr, priceStr] = line.split(":");
+        const minQuantity = Number(minStr);
+        const maxQuantity = maxStr?.trim() ? Number(maxStr) : undefined;
+        const unitPrice = Number(priceStr);
+        return { minQuantity, maxQuantity, unitPrice };
+      })
+      .filter(
+        (t) =>
+          !Number.isNaN(t.minQuantity) &&
+          t.minQuantity >= 1 &&
+          !Number.isNaN(t.unitPrice) &&
+          t.unitPrice >= 0
+      );
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    const numericPrice = Number(priceTk);
-    if (!name.trim() || Number.isNaN(numericPrice) || numericPrice <= 0) {
-      setError("Enter a product name and a valid price in Tk.");
-      return;
-    }
     setError("");
 
-    const selectedCat =
-      categories.find((c) => c.slug === categorySlug) ?? categories[0];
+    const numBasePrice = Number(basePrice);
+    const numMoq = Number(moq);
+    const numStock = Number(stockQuantity);
+    if (!sku.trim() || !name.trim() || !categoryId || Number.isNaN(numBasePrice)) {
+      setError("SKU, name, section/category, and base price are required.");
+      return;
+    }
 
-    const parsedSpecs = specsText
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => line.includes(":"))
-      .map((line) => {
-        const [label, ...rest] = line.split(":");
-        return { label: label.trim(), value: rest.join(":").trim() };
-      })
-      .filter((s) => s.label && s.value);
-
-    const compareVal = compareAtPriceTk ? Number(compareAtPriceTk) : undefined;
-    const moqVal = Math.max(1, Number(minOrderQty) || 1);
-
-    const nextProduct: Product = {
-      id: existing?.id ?? `prod-${Date.now()}`,
-      slug: existing?.slug ?? `${slugify(name)}-${Date.now().toString().slice(-4)}`,
+    const dto: CreateProductDto = {
+      sku: sku.trim(),
       name: name.trim(),
-      categorySlug: selectedCat.slug,
-      categoryName: selectedCat.name,
-      seller: seller.trim() || "Verified Local Seller",
-      priceTk: Math.round(numericPrice),
-      compareAtPriceTk:
-        compareVal && !Number.isNaN(compareVal) && compareVal > numericPrice
-          ? Math.round(compareVal)
-          : undefined,
-      images: [{ url: imageUrl, alt: name.trim() }],
-      shortDescription: shortDescription.trim(),
-      specs: parsedSpecs,
-      variants: existing?.variants,
-      stockStatus,
-      minOrderQty: moqVal,
-      bulkPriceNote: bulkPriceNote.trim() || undefined,
-      warrantyNote: warrantyNote.trim() || undefined,
-      searchKeywords: existing?.searchKeywords ?? name.toLowerCase().split(/\s+/),
-      isFeatured,
+      sector,
+      ...(slug.trim() ? { slug: slug.trim() } : {}),
+      ...(description.trim() ? { description: description.trim() } : {}),
+      category: categoryId,
+      ...(unit.trim() ? { unit: unit.trim() } : {}),
+      packSize: Math.max(1, Number(packSize) || 1),
+      moq: Math.max(1, numMoq || 1),
+      orderIncrement: Math.max(1, Number(orderIncrement) || 1),
+      basePrice: Math.max(0, numBasePrice),
+      codAdvancePercent:
+        codAdvancePercent.trim() !== "" && !Number.isNaN(Number(codAdvancePercent))
+          ? Math.min(100, Math.max(0, Number(codAdvancePercent)))
+          : 0,
+      pricingTiers: parsePricingTiers(),
+      stockQuantity: Math.max(0, numStock || 0),
+      images,
+      tags: tagsText
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean),
       isActive,
-      createdAt: existing?.createdAt ?? new Date().toISOString(),
+      seo: cleanSeoMetadataPayload(seo),
+      ...(sellerId ? { seller: sellerId } : {}),
+      ...(sellerSku.trim() ? { sellerSku: sellerSku.trim() } : {}),
+      ...(costPrice.trim() && !Number.isNaN(Number(costPrice))
+        ? { costPrice: Math.max(0, Number(costPrice)) }
+        : {}),
+      ...(internalNotes.trim() ? { internalNotes: internalNotes.trim() } : {}),
     };
 
-    upsertProduct(nextProduct);
-    showToast(isNew ? "Product created" : "Product updated");
-    router.push("/admin/products");
+    setSaving(true);
+    try {
+      if (isNew) {
+        await adminProductsApi.create(accessToken, dto);
+        showToast("Product created");
+      } else {
+        await adminProductsApi.patch(accessToken, id, dto);
+        showToast("Product updated");
+      }
+      fetchCatalog(true);
+      router.push("/admin/products");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to save product.");
+    } finally {
+      setSaving(false);
+    }
   };
 
+  const hasExactSectorCategories = categories.some(
+    (c) => resolveApiCategorySector(c) === sector
+  );
+
   return (
-    <div className="mx-auto max-w-[820px] px-4 py-6 sm:px-5 lg:py-8">
+    <div className="mx-auto max-w-[860px] px-4 py-6 sm:px-5 lg:py-8">
       <div className="mb-5 flex items-center justify-between gap-3">
         <h1 className="text-[26px] text-ink-900 sm:text-[32px]">
           {isNew ? "Add new product" : "Edit product"}
@@ -175,164 +314,279 @@ export default function AdminProductEditorPage({
         </div>
       ) : null}
 
-      <form
-        onSubmit={handleSave}
-        className="flex flex-col gap-5 rounded-[12px] border border-line-300 bg-surface p-5 sm:p-6"
-      >
-        {/* Image Uploader */}
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <div className="relative h-28 w-28 shrink-0 overflow-hidden rounded-[12px] border border-line-300 bg-porcelain-100">
-            <Image
-              src={imageUrl}
-              alt={name || "Product preview"}
-              fill
-              sizes="112px"
-              unoptimized={imageUrl.startsWith("data:")}
-              className="object-cover"
-            />
+      {loading ? (
+        <div className="h-64 rounded-[12px] border border-line-300 bg-surface animate-skeleton" />
+      ) : (
+        <form
+          onSubmit={handleSave}
+          className="flex flex-col gap-6 rounded-[12px] border border-line-300 bg-surface p-5 sm:p-6"
+        >
+          {/* Step 1: Structured Section -> Category Placement */}
+          <div className="rounded-[8px] border border-line-300 bg-porcelain-100 p-4">
+            <h2 className="text-[16px] text-ink-900">
+              1. Structure &amp; Placement (খাদ্য / বস্ত্র / বাসস্থান → Category)
+            </h2>
+            <p className="mt-1 text-[13px] text-slate-600">
+              Choose the primary section first, then pick a category under it.
+            </p>
+
+            <div className="mt-3 grid grid-cols-3 gap-2">
+              {SECTORS.map((sec) => {
+                const active = sector === sec.slug;
+                return (
+                  <button
+                    key={sec.slug}
+                    type="button"
+                    onClick={() => handleSectorChange(sec.slug)}
+                    className={[
+                      "min-h-[44px] rounded-[8px] border px-3 text-[15px] font-bold transition-colors duration-150 cursor-pointer",
+                      active
+                        ? "border-green-600 bg-green-600 text-white"
+                        : "border-line-300 bg-surface text-ink-900 hover:border-green-600",
+                    ].join(" ")}
+                  >
+                    {sec.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="mt-4">
+              <Select
+                id="prod-category"
+                label="Category"
+                required
+                value={categoryId}
+                onChange={(e) => setCategoryId(e.target.value)}
+              >
+                {sectorFilteredCategories.length === 0 ? (
+                  <option value="">No categories available</option>
+                ) : (
+                  sectorFilteredCategories.map((cat) => {
+                    const catSector = resolveApiCategorySector(cat);
+                    return (
+                      <option key={cat._id} value={cat._id}>
+                        {cat.name}
+                        {!catSector ? " (Unassigned section)" : ""}
+                        {!cat.isActive ? " (Inactive)" : ""}
+                      </option>
+                    );
+                  })
+                )}
+              </Select>
+              {!hasExactSectorCategories ? (
+                <p className="mt-1.5 text-[12px] text-slate-600">
+                  No categories are assigned to this section yet.{" "}
+                  <Link
+                    href="/admin/categories"
+                    className="font-semibold text-green-600 hover:underline"
+                  >
+                    Create or assign a category →
+                  </Link>
+                </p>
+              ) : null}
+            </div>
           </div>
-          <div className="flex flex-col gap-2">
-            <p className="text-[14px] font-semibold text-ink-900">
-              Product photograph
-            </p>
-            <p className="text-[13px] text-slate-600">
-              Square 1:1 photo on a clean light background recommended.
-            </p>
-            <label className="inline-flex min-h-[44px] w-fit cursor-pointer items-center gap-2 rounded-[8px] border border-green-600 bg-surface px-4 text-[14px] font-semibold text-green-600 hover:bg-porcelain-100">
-              <Upload className="h-4 w-4" aria-hidden="true" />
-              <span>Upload photo</span>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={handleFileUpload}
-                className="sr-only"
+
+          {/* Step 2: Product Core & Pricing */}
+          <div>
+            <h2 className="mb-3 text-[16px] text-ink-900">
+              2. Product Details &amp; Wholesale Pricing
+            </h2>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Input
+                id="prod-sku"
+                label="SKU"
+                required
+                value={sku}
+                onChange={(e) => setSku(e.target.value)}
               />
-            </label>
-          </div>
-        </div>
+              <Input
+                id="prod-slug"
+                label="Slug (optional)"
+                placeholder="auto-generated-if-blank"
+                value={slug}
+                onChange={(e) => setSlug(e.target.value)}
+              />
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="sm:col-span-2">
-            <Input
-              id="prod-name"
-              label="Product name"
-              required
-              placeholder="e.g., Stoneware Ceramic Coffee Mug Set (2 pcs)"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
+              <div className="sm:col-span-2">
+                <Input
+                  id="prod-name"
+                  label="Product name"
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </div>
+
+              <Input
+                id="prod-unit"
+                label="Unit"
+                placeholder="piece / carton / kg / set"
+                value={unit}
+                onChange={(e) => setUnit(e.target.value)}
+              />
+
+              <Input
+                id="prod-base-price"
+                label="Base price (Tk)"
+                type="number"
+                step="0.01"
+                min={0}
+                required
+                value={basePrice}
+                onChange={(e) => setBasePrice(e.target.value)}
+              />
+
+              <Input
+                id="prod-cod-advance"
+                label="COD advance % (optional, 0–100)"
+                type="number"
+                step="0.01"
+                min={0}
+                max={100}
+                placeholder="e.g., 10"
+                value={codAdvancePercent}
+                onChange={(e) => setCodAdvancePercent(e.target.value)}
+              />
+
+              <Input
+                id="prod-stock"
+                label="Stock quantity"
+                type="number"
+                min={0}
+                required
+                value={stockQuantity}
+                onChange={(e) => setStockQuantity(e.target.value)}
+              />
+
+              <Input
+                id="prod-pack-size"
+                label="Pack size"
+                type="number"
+                min={1}
+                value={packSize}
+                onChange={(e) => setPackSize(e.target.value)}
+              />
+
+              <Input
+                id="prod-moq"
+                label="Minimum order quantity (MOQ)"
+                type="number"
+                min={1}
+                required
+                value={moq}
+                onChange={(e) => setMoq(e.target.value)}
+              />
+
+              <Input
+                id="prod-increment"
+                label="Order increment"
+                type="number"
+                min={1}
+                value={orderIncrement}
+                onChange={(e) => setOrderIncrement(e.target.value)}
+              />
+
+              <div className="sm:col-span-2">
+                <Input
+                  id="prod-tags"
+                  label="Tags (comma-separated)"
+                  value={tagsText}
+                  onChange={(e) => setTagsText(e.target.value)}
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <Textarea
+                  id="prod-description"
+                  label="Description"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <Textarea
+                  id="prod-tiers"
+                  label="Pricing tiers (one per line: minQty:maxQty:unitPrice, leave maxQty blank for open-ended)"
+                  placeholder="10:49:420&#10;50::390"
+                  value={tiersText}
+                  onChange={(e) => setTiersText(e.target.value)}
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <ProductImageUploader
+                  token={accessToken}
+                  images={images}
+                  onChange={setImages}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Step 3: Internal Supplier & Cost */}
+          <div className="border-t border-line-300 pt-4">
+            <h2 className="mb-3 text-[16px] text-ink-900">
+              3. Internal Seller &amp; Cost Fields (Admin-only)
+            </h2>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <Select
+                id="prod-seller"
+                label="Internal seller"
+                value={sellerId}
+                onChange={(e) => setSellerId(e.target.value)}
+              >
+                <option value="">None selected</option>
+                {sellers.map((s) => (
+                  <option key={s._id} value={s._id}>
+                    {s.companyName} ({s.contactName})
+                  </option>
+                ))}
+              </Select>
+              <Input
+                id="prod-seller-sku"
+                label="Seller SKU"
+                value={sellerSku}
+                onChange={(e) => setSellerSku(e.target.value)}
+              />
+              <Input
+                id="prod-cost-price"
+                label="Cost price (Tk)"
+                type="number"
+                step="0.01"
+                min={0}
+                value={costPrice}
+                onChange={(e) => setCostPrice(e.target.value)}
+              />
+            <div className="sm:col-span-3">
+                <Textarea
+                  id="prod-internal-notes"
+                  label="Internal notes"
+                  value={internalNotes}
+                  onChange={(e) => setInternalNotes(e.target.value)}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Step 4: SEO & Search Appearance */}
+          <div className="border-t border-line-300 pt-4">
+            <h2 className="mb-3 text-[16px] text-ink-900">
+              4. Search Engine Optimization (SEO)
+            </h2>
+            <SeoMetadataFields
+              value={seo}
+              onChange={setSeo}
+              fallbackTitle={name}
+              fallbackDescription={description}
+              previewPath={`/product/${slug.trim() || "product-slug"}`}
+              baseUrl={siteSettings?.seo?.canonicalBaseUrl || "https://aarots.com"}
+              idPrefix="prod-seo"
             />
           </div>
 
-          <Select
-            id="prod-category"
-            label="Category"
-            required
-            value={categorySlug}
-            onChange={(e) => setCategorySlug(e.target.value)}
-          >
-            {categories.map((cat) => (
-              <option key={cat.id} value={cat.slug}>
-                {cat.name}
-              </option>
-            ))}
-          </Select>
-
-          <Input
-            id="prod-seller"
-            label="Seller name"
-            value={seller}
-            onChange={(e) => setSeller(e.target.value)}
-          />
-
-          <Input
-            id="prod-price"
-            label="Selling price (Tk)"
-            type="number"
-            min={1}
-            required
-            value={priceTk}
-            onChange={(e) => setPriceTk(e.target.value)}
-          />
-
-          <Input
-            id="prod-compare-price"
-            label="Compare-at price (optional, shows Sale)"
-            type="number"
-            min={0}
-            value={compareAtPriceTk}
-            onChange={(e) => setCompareAtPriceTk(e.target.value)}
-          />
-
-          <Select
-            id="prod-stock"
-            label="Stock status"
-            value={stockStatus}
-            onChange={(e) => setStockStatus(e.target.value as StockStatus)}
-          >
-            <option value="in_stock">In stock</option>
-            <option value="few_left">Few left</option>
-            <option value="out_of_stock">Out of stock</option>
-          </Select>
-
-          <Input
-            id="prod-moq"
-            label="Minimum order quantity"
-            type="number"
-            min={1}
-            value={minOrderQty}
-            onChange={(e) => setMinOrderQty(e.target.value)}
-          />
-
-          <div className="sm:col-span-2">
-            <Input
-              id="prod-bulk-note"
-              label="Bulk price note (optional)"
-              placeholder="e.g., Order 6+ sets for Tk 390/set"
-              value={bulkPriceNote}
-              onChange={(e) => setBulkPriceNote(e.target.value)}
-            />
-          </div>
-
-          <div className="sm:col-span-2">
-            <Input
-              id="prod-warranty"
-              label="Warranty note (for appliances / water heaters)"
-              placeholder="e.g., 6-month seller replacement warranty"
-              value={warrantyNote}
-              onChange={(e) => setWarrantyNote(e.target.value)}
-            />
-          </div>
-
-          <div className="sm:col-span-2">
-            <Textarea
-              id="prod-desc"
-              label="Short description"
-              required
-              value={shortDescription}
-              onChange={(e) => setShortDescription(e.target.value)}
-            />
-          </div>
-
-          <div className="sm:col-span-2">
-            <Textarea
-              id="prod-specs"
-              label="Specifications (one per line as Label: Value)"
-              value={specsText}
-              onChange={(e) => setSpecsText(e.target.value)}
-            />
-          </div>
-        </div>
-
-        <div className="flex flex-wrap gap-6 border-t border-line-300 pt-4">
-          <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-[14px] font-semibold text-ink-900">
-            <input
-              type="checkbox"
-              checked={isFeatured}
-              onChange={(e) => setIsFeatured(e.target.checked)}
-              className="h-5 w-5 accent-green-600"
-            />
-            Show in Home Featured
-          </label>
           <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-[14px] font-semibold text-ink-900">
             <input
               type="checkbox"
@@ -340,22 +594,27 @@ export default function AdminProductEditorPage({
               onChange={(e) => setIsActive(e.target.checked)}
               className="h-5 w-5 accent-green-600"
             />
-            Visible on storefront
+            Visible on storefront (isActive)
           </label>
-        </div>
 
-        <div className="flex flex-col gap-3 border-t border-line-300 pt-4 sm:flex-row">
-          <Button type="submit" variant="primary" className="sm:min-w-[180px]">
-            {isNew ? "Publish product" : "Save changes"}
-          </Button>
-          <Link
-            href="/admin/products"
-            className="inline-flex min-h-[44px] items-center justify-center rounded-[8px] border border-green-600 bg-surface px-5 text-[15px] font-semibold text-green-600 hover:bg-porcelain-100"
-          >
-            Cancel
-          </Link>
-        </div>
-      </form>
+          <div className="flex flex-col gap-3 border-t border-line-300 pt-4 sm:flex-row">
+            <Button
+              type="submit"
+              variant="primary"
+              isLoading={saving}
+              className="sm:min-w-[180px]"
+            >
+              {isNew ? "Publish product" : "Save changes"}
+            </Button>
+            <Link
+              href="/admin/products"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-[8px] border border-green-600 bg-surface px-5 text-[15px] font-semibold text-green-600 hover:bg-porcelain-100"
+            >
+              Cancel
+            </Link>
+          </div>
+        </form>
+      )}
     </div>
   );
 }

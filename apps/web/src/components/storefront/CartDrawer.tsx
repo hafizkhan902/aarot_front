@@ -4,21 +4,23 @@ import React from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { Trash2 } from "lucide-react";
+import { Package, Trash2 } from "lucide-react";
 import { Drawer } from "@/components/ui/Drawer";
 import { Button } from "@/components/ui/Button";
 import { QuantityStepper } from "@/components/ui/QuantityStepper";
 import { getCartSubtotal, useCartStore } from "@/stores/cartStore";
+import { useSiteSettingsStore } from "@/stores/siteSettingsStore";
 import { formatTk } from "@/lib/format";
-import { SITE_CONFIG } from "@/lib/config";
 
 export function CartDrawer() {
   const router = useRouter();
-  const { items, drawerOpen, closeDrawer, updateQuantity, removeItem } =
+  const { items, serverSummary, drawerOpen, closeDrawer, updateQuantity, removeItem } =
     useCartStore();
+  const settings = useSiteSettingsStore((s) => s.settings);
 
-  const subtotal = getCartSubtotal(items);
-  const minDelivery = SITE_CONFIG.deliveryAreas[0].feeTk;
+  const subtotal = serverSummary?.subtotal ?? getCartSubtotal(items);
+  const currencySymbol = settings?.currencySymbol || "Tk";
+  const shippingFee = settings?.defaultShippingFee;
 
   return (
     <Drawer
@@ -31,14 +33,20 @@ export function CartDrawer() {
             <div className="flex items-center justify-between text-[15px]">
               <span className="text-slate-600">Subtotal</span>
               <span className="font-price text-[20px] text-ink-900">
-                {formatTk(subtotal)}
+                {formatTk(subtotal, currencySymbol)}
               </span>
             </div>
-            <p className="text-[13px] text-slate-600">
-              Delivery from {formatTk(minDelivery)} — final charge calculated by
-              area at checkout.
-            </p>
-            {/* Single Marigold primary CTA in Drawer */}
+            {serverSummary && serverSummary.totalSavings > 0 ? (
+              <div className="flex items-center justify-between text-[13px] font-semibold text-green-600">
+                <span>Bulk tier savings</span>
+                <span>−{formatTk(serverSummary.totalSavings, currencySymbol)}</span>
+              </div>
+            ) : null}
+            {typeof shippingFee === "number" ? (
+              <p className="text-[13px] text-slate-600">
+                Standard shipping: {formatTk(shippingFee, currencySymbol)}
+              </p>
+            ) : null}
             <Button
               variant="primary"
               fullWidth
@@ -91,13 +99,19 @@ export function CartDrawer() {
                 onClick={closeDrawer}
                 className="relative h-[68px] w-[68px] shrink-0 overflow-hidden rounded-[8px] border border-line-300 bg-porcelain-100"
               >
-                <Image
-                  src={item.image}
-                  alt={item.name}
-                  fill
-                  sizes="68px"
-                  className="object-cover"
-                />
+                {item.image ? (
+                  <Image
+                    src={item.image}
+                    alt={item.name}
+                    fill
+                    sizes="68px"
+                    className="object-cover"
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center text-slate-600">
+                    <Package className="h-6 w-6" aria-hidden="true" />
+                  </div>
+                )}
               </Link>
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <div className="flex items-start justify-between gap-2">
@@ -127,13 +141,15 @@ export function CartDrawer() {
                     size="sm"
                     value={item.quantity}
                     min={item.minOrderQty}
+                    max={item.stockQuantity ?? 9999}
+                    step={item.orderIncrement ?? 1}
                     onChange={(next) =>
                       updateQuantity(item.productId, item.variantId, next)
                     }
                     label={`Quantity for ${item.name}`}
                   />
                   <span className="font-price text-[15px] text-ink-900">
-                    {formatTk(item.unitPriceTk * item.quantity)}
+                    {formatTk(item.unitPriceTk * item.quantity, currencySymbol)}
                   </span>
                 </div>
               </div>
