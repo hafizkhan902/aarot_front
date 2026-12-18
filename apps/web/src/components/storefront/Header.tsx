@@ -292,7 +292,7 @@ export function Header() {
             ) : null}
           </div>
 
-          {/* Right: Clean Icon-over-Label Utilities */}
+          {/* Right: Clean Utilities (Desktop) & Avatar-only Profile (Mobile) */}
           <nav
             aria-label="Order utilities"
             className="flex items-center gap-1.5 sm:gap-3"
@@ -314,7 +314,7 @@ export function Header() {
                   : "Show Express products from nearby sellers"
               }
               className={[
-                "flex min-h-[44px] items-center gap-1.5 rounded-[8px] border px-2.5 text-[12px] font-semibold transition-colors duration-150 cursor-pointer",
+                "hidden min-h-[44px] items-center gap-1.5 rounded-[8px] border px-2.5 text-[12px] font-semibold transition-colors duration-150 md:flex cursor-pointer",
                 expressActive
                   ? "border-green-600 bg-green-600 text-white"
                   : "border-line-300 bg-porcelain-100 text-ink-900 hover:border-green-600",
@@ -329,7 +329,7 @@ export function Header() {
             <Link
               href="/order-lookup"
               onClick={() => setMegaMenuOpen(false)}
-              className="flex min-h-[44px] min-w-[44px] flex-col items-center justify-center gap-0.5 rounded-[8px] px-2 text-ink-900 transition-colors duration-150 hover:text-green-600"
+              className="hidden min-h-[44px] min-w-[44px] flex-col items-center justify-center gap-0.5 rounded-[8px] px-2 text-ink-900 transition-colors duration-150 hover:text-green-600 md:flex"
             >
               <PackageSearch className="h-5 w-5" aria-hidden="true" />
               <span className="text-[11px] font-semibold leading-none sm:text-[12px]">
@@ -340,7 +340,7 @@ export function Header() {
             <Link
               href="/help"
               onClick={() => setMegaMenuOpen(false)}
-              className="hidden min-h-[44px] min-w-[44px] flex-col items-center justify-center gap-0.5 rounded-[8px] px-2 text-ink-900 transition-colors duration-150 hover:text-green-600 sm:flex"
+              className="hidden min-h-[44px] min-w-[44px] flex-col items-center justify-center gap-0.5 rounded-[8px] px-2 text-ink-900 transition-colors duration-150 hover:text-green-600 md:flex"
             >
               <HelpCircle className="h-5 w-5" aria-hidden="true" />
               <span className="text-[11px] font-semibold leading-none sm:text-[12px]">
@@ -360,9 +360,28 @@ export function Header() {
               }
               onClick={() => setMegaMenuOpen(false)}
               aria-label={signedInUser ? "Open your profile" : "Sign in or sign up"}
-              className="relative flex min-h-[44px] min-w-[44px] flex-col items-center justify-center gap-0.5 rounded-[8px] px-2 text-ink-900 transition-colors duration-150 hover:text-green-600"
+              className="relative flex min-h-[44px] min-w-[44px] flex-col items-center justify-center gap-0.5 rounded-[8px] px-1 text-ink-900 transition-colors duration-150 hover:text-green-600 md:px-2"
             >
-              <span className="relative">
+              {/* Mobile: Profile Avatar Only */}
+              <span
+                className={[
+                  "relative flex h-9 w-9 items-center justify-center rounded-full border md:hidden",
+                  signedInUser
+                    ? "border-green-600 bg-green-600 text-white"
+                    : "border-line-300 bg-porcelain-100 text-ink-900",
+                ].join(" ")}
+              >
+                {signedInUser ? (
+                  <span className="text-[13px] font-bold uppercase leading-none">
+                    {signedInUser.fullName.trim().slice(0, 2) || "U"}
+                  </span>
+                ) : (
+                  <User className="h-5 w-5" aria-hidden="true" />
+                )}
+              </span>
+
+              {/* Desktop/Tablet: Icon + Label */}
+              <span className="relative hidden md:inline-flex">
                 <User className="h-5 w-5" aria-hidden="true" />
                 {signedInUser ? (
                   <span
@@ -371,7 +390,7 @@ export function Header() {
                   />
                 ) : null}
               </span>
-              <span className="max-w-[68px] truncate text-[11px] font-semibold leading-none sm:text-[12px]">
+              <span className="hidden max-w-[68px] truncate text-[12px] font-semibold leading-none md:inline">
                 {signedInUser ? signedInUser.fullName.split(" ")[0] : "Profile"}
               </span>
             </Link>
@@ -383,7 +402,7 @@ export function Header() {
                 openDrawer();
               }}
               aria-label={`Open shopping cart with ${count} items`}
-              className="relative flex min-h-[44px] min-w-[44px] flex-col items-center justify-center gap-0.5 rounded-[8px] px-2 text-ink-900 transition-colors duration-150 hover:text-green-600 cursor-pointer"
+              className="relative hidden min-h-[44px] min-w-[44px] flex-col items-center justify-center gap-0.5 rounded-[8px] px-2 text-ink-900 transition-colors duration-150 hover:text-green-600 md:flex cursor-pointer"
             >
               <span className="relative">
                 <ShoppingBag className="h-5 w-5" aria-hidden="true" />
@@ -562,11 +581,11 @@ export function Header() {
         ref={mobileSearchRef}
         className="relative z-30 border-b border-line-300 bg-surface px-4 py-2.5 sm:px-5 lg:hidden"
       >
-        <div className="relative">
+        <div className="relative flex items-center gap-2">
           <form
             onSubmit={handleSearchSubmit}
             role="search"
-            className="flex h-[44px] w-full items-stretch overflow-hidden rounded-[8px] border border-line-300 bg-surface focus-within:border-green-600"
+            className="flex h-[44px] min-w-0 flex-1 items-stretch overflow-hidden rounded-[8px] border border-line-300 bg-surface focus-within:border-green-600"
           >
             <label htmlFor="mobile-search-input" className="sr-only">
               Search products
@@ -592,6 +611,30 @@ export function Header() {
               <Search className="h-4 w-4" aria-hidden="true" />
             </button>
           </form>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSearchOpen(false);
+              if (pathname !== "/") {
+                router.push("/");
+              }
+              toggleExpress();
+            }}
+            aria-pressed={expressActive}
+            aria-label="Toggle Express delivery products"
+            className={[
+              "flex h-[44px] shrink-0 items-center gap-1 rounded-[8px] border px-2.5 text-[12px] font-semibold transition-colors duration-150 md:hidden cursor-pointer",
+              expressActive
+                ? "border-green-600 bg-green-600 text-white"
+                : "border-line-300 bg-porcelain-100 text-ink-900 hover:border-green-600",
+            ].join(" ")}
+          >
+            <Zap className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="whitespace-nowrap">
+              {locating ? "..." : "Express"}
+            </span>
+          </button>
 
           {hasSuggestions ? (
             <div

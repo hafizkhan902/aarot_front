@@ -1,8 +1,11 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { ArrowUp } from "lucide-react";
+import { usePathname } from "next/navigation";
+import { ArrowUp, ShoppingBag } from "lucide-react";
 import { useSiteSettingsStore } from "@/stores/siteSettingsStore";
+import { getCartCount, useCartStore } from "@/stores/cartStore";
+import { useMounted } from "@/lib/useMounted";
 import { buildWhatsAppUrl } from "@/lib/format";
 
 function WhatsAppIcon({ className = "h-6 w-6" }: { className?: string }) {
@@ -19,8 +22,12 @@ function WhatsAppIcon({ className = "h-6 w-6" }: { className?: string }) {
 }
 
 export function FloatingActions() {
+  const pathname = usePathname();
+  const mounted = useMounted();
   const [showScrollTop, setShowScrollTop] = useState(false);
   const settings = useSiteSettingsStore((s) => s.settings);
+  const items = useCartStore((s) => s.items);
+  const openDrawer = useCartStore((s) => s.openDrawer);
 
   useEffect(() => {
     const onScroll = () => {
@@ -35,13 +42,19 @@ export function FloatingActions() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
+  const count = mounted ? getCartCount(items) : 0;
   const whatsappUrl = buildWhatsAppUrl(settings?.socialLinks?.whatsapp);
+  const showMobileCart = pathname !== "/checkout";
+  const hasDesktopActions = showScrollTop || Boolean(whatsappUrl);
 
-  if (!showScrollTop && !whatsappUrl) return null;
+  if (!showMobileCart && !hasDesktopActions) return null;
 
   return (
     <div
-      className="fixed bottom-4 right-4 z-30 flex flex-col items-center gap-2.5 sm:bottom-5 sm:right-5"
+      className={[
+        "fixed bottom-4 right-4 z-30 flex-col items-center gap-2.5 sm:bottom-5 sm:right-5",
+        hasDesktopActions ? "flex" : "flex md:hidden",
+      ].join(" ")}
       aria-label="Quick actions"
     >
       {showScrollTop ? (
@@ -63,10 +76,28 @@ export function FloatingActions() {
           rel="noopener noreferrer"
           aria-label="Chat on WhatsApp"
           title="Chat on WhatsApp"
-          className="flex h-[50px] w-[50px] items-center justify-center rounded-full border border-green-600 bg-green-600 text-white transition-colors duration-150 hover:brightness-95"
+          className="flex h-[48px] w-[48px] items-center justify-center rounded-full border border-green-600 bg-green-600 text-white transition-colors duration-150 hover:brightness-95"
         >
           <WhatsAppIcon className="h-6 w-6" />
         </a>
+      ) : null}
+
+      {showMobileCart ? (
+        <button
+          type="button"
+          onClick={openDrawer}
+          aria-label={`Open shopping cart with ${count} items`}
+          title="Open Cart"
+          className="relative flex h-[54px] w-[54px] items-center justify-center rounded-full border border-ink-900/15 bg-marigold-400 text-ink-900 transition-colors duration-150 hover:brightness-95 md:hidden cursor-pointer"
+        >
+          <ShoppingBag className="h-6 w-6" aria-hidden="true" />
+          <span
+            className="absolute -right-1 -top-1 inline-flex h-[22px] min-w-[22px] items-center justify-center rounded-full border-2 border-surface bg-green-600 px-1 text-[11px] font-bold leading-none text-white tabular-nums"
+            aria-live="polite"
+          >
+            {count}
+          </span>
+        </button>
       ) : null}
     </div>
   );
