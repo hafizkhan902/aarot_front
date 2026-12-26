@@ -27,8 +27,12 @@ import type {
   PaginationQueryDto,
   PriceQuoteResponse,
   ProductQueryDto,
+  PromotionalBanner,
   PublicProduct,
   RegisterDto,
+  BannerPlacement,
+  CreateBannerDto,
+  UpdateBannerDto,
   SellerInsights,
   SellerOrder,
   SeoAuditOverview,
@@ -540,6 +544,57 @@ export const uploadsApi = {
       }
     );
   },
+  uploadBannerImage: (token: string, file: File) => {
+    const formData = new FormData();
+    formData.append("file", file);
+    return apiRequest<UploadedImageResult>("/uploads/banner-image", {
+      method: "POST",
+      token,
+      body: formData,
+    });
+  },
+  uploadBannerImages: (token: string, files: File[]) => {
+    const formData = new FormData();
+    for (const file of files) {
+      formData.append("files", file);
+    }
+    return apiRequest<{ items: UploadedImageResult[] }>(
+      "/uploads/banner-images",
+      {
+        method: "POST",
+        token,
+        body: formData,
+      }
+    );
+  },
+};
+
+/* 18. Promotional Banners (Public + Admin) */
+export const bannersApi = {
+  list: (placement: BannerPlacement = "home_hero") =>
+    apiRequest<PromotionalBanner[]>("/banners", { query: { placement } }),
+};
+
+export const adminBannersApi = {
+  list: (token: string) =>
+    apiRequest<PromotionalBanner[]>("/admin/banners", { token }),
+  create: (token: string, body: CreateBannerDto) =>
+    apiRequest<PromotionalBanner>("/admin/banners", {
+      method: "POST",
+      token,
+      body,
+    }),
+  patch: (token: string, id: string, body: UpdateBannerDto) =>
+    apiRequest<PromotionalBanner>(`/admin/banners/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      token,
+      body,
+    }),
+  remove: (token: string, id: string) =>
+    apiRequest<DeleteResponse>(`/admin/banners/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      token,
+    }),
 };
 
 /* 17. SEO (Public + Admin) */

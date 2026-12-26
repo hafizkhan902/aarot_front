@@ -796,3 +796,42 @@ export interface AdminUpdateOrderDto {
 export interface UpdateOrderStatusDto {
   status: ApiOrderStatus;
 }
+
+export type BannerPlacement = "home_hero";
+
+export interface PromotionalBanner {
+  _id: string;
+  title: string;
+  subtitle?: string;
+  imageUrl: string;
+  images?: string[];
+  imagePublicId?: string;
+  imagePublicIds?: string[];
+  linkUrl?: string;
+  ctaText?: string;
+  placement: BannerPlacement;
+  sortOrder: number;
+  isActive: boolean;
+  startsAt?: string;
+  endsAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateBannerDto {
+  title: string;
+  subtitle?: string;
+  imageUrl?: string;
+  images?: string[];
+  imagePublicId?: string;
+  imagePublicIds?: string[];
+  linkUrl?: string;
+  ctaText?: string;
+  placement?: BannerPlacement;
+  sortOrder?: number;
+  isActive?: boolean;
+  startsAt?: string;
+  endsAt?: string;
+}
+
+export type UpdateBannerDto = Partial<CreateBannerDto>;

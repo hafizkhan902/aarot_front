@@ -3,22 +3,21 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { ArrowRight, MapPin, RefreshCw, Truck, Zap } from "lucide-react";
+import { ArrowRight, MapPin, RefreshCw, Zap } from "lucide-react";
 import { useAppDataStore } from "@/stores/appDataStore";
 import { EXPRESS_RADIUS_KM, useExpressStore } from "@/stores/expressStore";
 import { useSiteSettingsStore } from "@/stores/siteSettingsStore";
-import { productsApi } from "@/lib/api-client";
+import { bannersApi, productsApi } from "@/lib/api-client";
+import type { PromotionalBanner } from "@/lib/api-types";
 import { mapApiProduct } from "@/lib/mappers";
 import type { Product } from "@/lib/types";
 import { useMounted } from "@/lib/useMounted";
 import { ProductCard } from "./ProductCard";
-import { HeroSlider } from "./HeroSlider";
-import { FeaturedProductsCarousel } from "./FeaturedProductsCarousel";
+import { HeroSlider, type BannerSlide } from "./HeroSlider";
 import { ProductGridSkeleton } from "@/components/ui/Skeleton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Button } from "@/components/ui/Button";
 import { formatSellerLocationText } from "@/components/ui/OsmLocationPicker";
-import { formatTk } from "@/lib/format";
 import { SITE_CONFIG } from "@/lib/config";
 import { SECTORS } from "@/lib/sectors";
 
@@ -38,21 +37,66 @@ export function HomeClient() {
   const openLocationModal = useExpressStore((s) => s.openLocationModal);
 
   const expressActive = Boolean(mounted && expressEnabled && userLocation);
-  const [expressProducts, setExpressProducts] = useState<Product[]>([]);
-  const [expressLoading, setExpressLoading] = useState(false);
-  const [expressError, setExpressError] = useState("");
+  const [expressState, setExpressState] = useState<{
+    key: string;
+    items: Product[];
+    error: string;
+  }>({ key: "", items: [], error: "" });
+
+  const [liveBanners, setLiveBanners] = useState<PromotionalBanner[]>([]);
+  const [bannersLoaded, setBannersLoaded] = useState(false);
+
+  // Fetch promotional banners on mount and keep fresh in real time on focus / visibility / interval
+  useEffect(() => {
+    let cancelled = false;
+
+    const refreshBanners = () => {
+      bannersApi
+        .list("home_hero")
+        .then((items) => {
+          if (cancelled) return;
+          setLiveBanners(items);
+          setBannersLoaded(true);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setBannersLoaded(true);
+        });
+    };
+
+    refreshBanners();
+
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === "visible") {
+        refreshBanners();
+      }
+    };
+
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        refreshBanners();
+      }
+    }, 30000);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
+      window.clearInterval(interval);
+    };
+  }, []);
+
+  const locationKey =
+    expressActive && userLocation
+      ? `${userLocation.latitude}:${userLocation.longitude}`
+      : "";
 
   useEffect(() => {
-    if (!expressActive || !userLocation) {
-      setExpressProducts([]);
-      setExpressError("");
-      setExpressLoading(false);
-      return;
-    }
+    if (!locationKey || !userLocation) return;
 
     let cancelled = false;
-    setExpressLoading(true);
-    setExpressError("");
     productsApi
       .list({
         page: 1,
@@ -63,45 +107,40 @@ export function HomeClient() {
       })
       .then((res) => {
         if (cancelled) return;
-        setExpressProducts(
-          res.items.map((p) => mapApiProduct(p, categories))
-        );
-        setExpressLoading(false);
+        setExpressState({
+          key: locationKey,
+          items: res.items.map((p) => mapApiProduct(p, categories)),
+          error: "",
+        });
       })
       .catch((err) => {
         if (cancelled) return;
-        setExpressError(
-          err instanceof Error
-            ? err.message
-            : "Failed to filter nearby Express products."
-        );
-        setExpressLoading(false);
+        setExpressState({
+          key: locationKey,
+          items: [],
+          error:
+            err instanceof Error
+              ? err.message
+              : "Failed to filter nearby Express products.",
+        });
       });
 
     return () => {
       cancelled = true;
     };
-  }, [
-    expressActive,
-    userLocation?.latitude,
-    userLocation?.longitude,
-    categories,
-    userLocation,
-  ]);
+  }, [locationKey, userLocation, categories]);
+
+  const expressLoading = Boolean(locationKey && expressState.key !== locationKey);
+  const expressError =
+    locationKey && expressState.key === locationKey ? expressState.error : "";
 
   const activeProducts = useMemo(
     () =>
       expressActive
-        ? expressProducts.filter((p) => p.isActive)
+        ? expressState.items.filter((p) => p.isActive)
         : products.filter((p) => p.isActive),
-    [expressActive, expressProducts, products]
+    [expressActive, expressState.items, products]
   );
-
-  const featuredProducts = useMemo(() => {
-    const flagged = activeProducts.filter((p) => p.isFeatured);
-    const extra = activeProducts.filter((p) => !p.isFeatured);
-    return [...flagged, ...extra].slice(0, 10);
-  }, [activeProducts]);
 
   const latestProducts = useMemo(
     () =>
@@ -114,32 +153,30 @@ export function HomeClient() {
     [activeProducts]
   );
 
-  const categoryCards = useMemo(() => {
-    return categories.slice(0, 4).map((cat) => {
-      const catProducts = activeProducts.filter(
-        (p) => p.categorySlug === cat.slug || p.categoryId === cat.id
-      );
-      const minPrice =
-        catProducts.length > 0
-          ? Math.min(...catProducts.map((p) => p.priceTk))
-          : null;
-      const firstImage = catProducts.find((p) => p.images.length > 0)?.images[0]
-        ?.url;
-      return {
-        category: cat,
-        count: catProducts.length,
-        minPrice,
-        image: cat.image || firstImage,
-      };
-    });
-  }, [categories, activeProducts]);
-
-  const activeBanners = useMemo(
-    () => (settings?.banners ?? []).filter((b) => b.isActive && b.imageUrl),
-    [settings?.banners]
-  );
-
-  const currencySymbol = settings?.currencySymbol || SITE_CONFIG.currencyLabel;
+  const activeBanners: BannerSlide[] = useMemo(() => {
+    if (liveBanners.length > 0) {
+      return liveBanners
+        .filter((b) => b.isActive)
+        .flatMap((banner) => {
+          const slideUrls =
+            Array.isArray(banner.images) && banner.images.length > 0
+              ? banner.images.filter(Boolean)
+              : banner.imageUrl
+                ? [banner.imageUrl]
+                : [];
+          return slideUrls.map((imageUrl, slideIdx) => ({
+            _id: `${banner._id}-${slideIdx}`,
+            title: banner.title,
+            subtitle: banner.subtitle,
+            imageUrl,
+            linkUrl: banner.linkUrl,
+            ctaText: banner.ctaText,
+            isActive: banner.isActive,
+          }));
+        });
+    }
+    return (settings?.banners ?? []).filter((b) => b.isActive && b.imageUrl);
+  }, [liveBanners, settings?.banners]);
 
   return (
     <div className="mx-auto max-w-[1280px] px-4 py-5 sm:px-5 lg:px-6 lg:py-6">
@@ -148,156 +185,84 @@ export function HomeClient() {
         {settings?.tagline || SITE_CONFIG.tagline}
       </h1>
 
-      {/* 3 Clickable Primary Pillars: খাদ্য, বস্ত্র, বাসস্থান */}
-      <section aria-label="Main sections" className="mb-5">
-        <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
-          {SECTORS.map((sec) => {
-            const secCats = categories.filter((c) => c.sector === sec.slug);
-            const catIds = new Set(secCats.map((c) => c.id));
-            const secProdCount = activeProducts.filter(
-              (p) =>
-                p.sector === sec.slug ||
-                (p.categoryId ? catIds.has(p.categoryId) : false)
-            ).length;
-            return (
-              <Link
-                key={sec.slug}
-                href={`/sector/${sec.slug}`}
-                className="group flex flex-col justify-between rounded-[12px] border border-line-300 bg-surface p-3.5 transition-colors duration-150 hover:border-green-600 sm:p-5"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-display text-[20px] font-extrabold text-ink-900 group-hover:text-green-600 sm:text-[26px]">
-                    {sec.label}
-                  </span>
-                  <ArrowRight
-                    className="h-4 w-4 shrink-0 text-green-600 transition-transform duration-150 group-hover:translate-x-0.5 sm:h-5 sm:w-5"
-                    aria-hidden="true"
-                  />
-                </div>
-                <p className="mt-1.5 text-[12px] text-slate-600 sm:text-[13px]">
-                  {secCats.length}{" "}
-                  {secCats.length === 1 ? "category" : "categories"} ·{" "}
-                  {secProdCount}{" "}
-                  {secProdCount === 1 ? "product" : "products"}
-                </p>
-              </Link>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Backend Hero / Banners from GET /api/v1/site-settings */}
-      {activeBanners.length > 0 ? (
-        <section aria-label="Promotional banners" className="mb-5">
+      {/* 1. Real-Time Promotional Banner Spot */}
+      <section aria-label="Promotional banners" className="mb-5">
+        {!bannersLoaded && activeBanners.length === 0 ? (
+          <div className="aspect-[16/7] min-h-[180px] w-full animate-skeleton rounded-[12px] border border-line-300 bg-surface lg:aspect-auto lg:h-[360px]" />
+        ) : activeBanners.length > 0 ? (
           <HeroSlider banners={activeBanners} />
-        </section>
-      ) : settings?.heroTitle || settings?.heroImageUrl ? (
-        <section
-          aria-label="Storefront hero"
-          className="mb-5 grid grid-cols-1 items-center gap-6 rounded-[12px] border border-line-300 bg-surface p-6 lg:grid-cols-12"
-        >
-          <div className="lg:col-span-7">
-            {settings.heroTitle ? (
-              <h2 className="text-[28px] leading-tight text-ink-900 sm:text-[36px]">
-                {settings.heroTitle}
+        ) : (
+          <div className="grid grid-cols-1 items-center gap-5 rounded-[12px] border border-line-300 bg-surface p-5 sm:p-7 lg:grid-cols-12">
+            <div className={settings?.heroImageUrl ? "lg:col-span-7" : "lg:col-span-12"}>
+              <h2 className="text-[24px] leading-tight text-ink-900 sm:text-[32px]">
+                {settings?.heroTitle ||
+                  settings?.siteName ||
+                  SITE_CONFIG.name}
               </h2>
-            ) : null}
-            {settings.heroSubtitle ? (
-              <p className="mt-2 text-[15px] text-slate-600">
-                {settings.heroSubtitle}
+              <p className="mt-1.5 text-[14px] text-slate-600 sm:text-[15px]">
+                {settings?.heroSubtitle ||
+                  settings?.tagline ||
+                  SITE_CONFIG.tagline}
               </p>
-            ) : null}
-            {settings.heroCtaText ? (
-              <div className="mt-4">
-                <Link
-                  href={settings.heroCtaLink || "/category/all"}
-                  className="inline-flex min-h-[44px] items-center justify-center rounded-[8px] bg-marigold-400 px-5 text-[15px] font-semibold text-ink-900 hover:brightness-95"
-                >
-                  {settings.heroCtaText}
-                </Link>
+              {settings?.heroCtaText ? (
+                <div className="mt-4">
+                  <Link
+                    href={settings.heroCtaLink || "/category/all"}
+                    className="inline-flex min-h-[42px] items-center justify-center rounded-[8px] bg-marigold-400 px-5 text-[14px] font-semibold text-ink-900 hover:brightness-95"
+                  >
+                    {settings.heroCtaText}
+                  </Link>
+                </div>
+              ) : null}
+            </div>
+            {settings?.heroImageUrl ? (
+              <div className="relative aspect-[16/9] overflow-hidden rounded-[8px] border border-line-300 bg-porcelain-100 lg:col-span-5">
+                <Image
+                  src={settings.heroImageUrl}
+                  alt={settings.heroTitle || "Promotional banner"}
+                  fill
+                  priority
+                  sizes="(max-width: 1023px) 94vw, 40vw"
+                  className="object-cover"
+                />
               </div>
             ) : null}
           </div>
-          {settings.heroImageUrl ? (
-            <div className="relative aspect-[16/9] overflow-hidden rounded-[8px] border border-line-300 bg-porcelain-100 lg:col-span-5">
-              <Image
-                src={settings.heroImageUrl}
-                alt={settings.heroTitle || "Wholesale hero"}
-                fill
-                priority
-                sizes="(max-width: 1023px) 94vw, 40vw"
-                className="object-cover"
-              />
-            </div>
-          ) : null}
-        </section>
-      ) : null}
+        )}
+      </section>
 
-      {/* Live Categories Strip from GET /api/v1/categories */}
-      {categoryCards.length > 0 ? (
-        <section aria-label="Categories" className="mb-6">
-          <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 lg:grid-cols-4">
-            {categoryCards.map(({ category, count, minPrice, image }) => (
-              <Link
-                key={category.id}
-                href={`/category/${category.slug}`}
-                className="group flex items-stretch overflow-hidden rounded-[12px] border border-line-300 bg-surface transition-colors duration-150 hover:border-green-600"
-              >
-                {image ? (
-                  <div className="relative min-h-[82px] w-[72px] shrink-0 border-r border-line-300 bg-porcelain-100 sm:h-[104px] sm:w-[104px]">
-                    <Image
-                      src={image}
-                      alt={category.name}
-                      fill
-                      sizes="(max-width: 639px) 72px, 104px"
-                      className="object-cover"
-                    />
-                  </div>
-                ) : null}
-                <div className="flex min-w-0 flex-1 flex-col justify-center px-3 py-3 sm:px-4">
-                  <p className="line-clamp-1 text-[13px] font-semibold leading-snug text-ink-900 group-hover:text-green-600 sm:text-[15px]">
-                    {category.name}
-                  </p>
-                  <p className="mt-0.5 text-[12px] text-slate-600">
-                    {minPrice !== null
-                      ? `From ${formatTk(minPrice, currencySymbol)}`
-                      : `${count} ${count === 1 ? "item" : "items"}`}
-                  </p>
-                  <span className="mt-1.5 inline-block text-[11px] font-semibold uppercase tracking-wide text-green-600 underline underline-offset-4">
-                    Browse
+      {/* 2. Three Primary Sections: খাদ্য, বস্ত্র, বাসস্থান */}
+      <section aria-label="Main sections" className="mb-6">
+        <div className="grid grid-cols-3 gap-2 sm:gap-3.5">
+          {SECTORS.map((sec) => (
+            <Link
+              key={sec.slug}
+              href={`/sector/${sec.slug}`}
+              className="group flex items-center justify-between gap-2 rounded-[12px] border border-line-300 bg-surface px-3 py-3 transition-colors duration-150 hover:border-green-600 sm:px-5 sm:py-4"
+            >
+              <div className="min-w-0">
+                <span className="font-bn block truncate text-[16px] font-bold text-ink-900 group-hover:text-green-600 sm:text-[21px]">
+                  {sec.label}
+                </span>
+                <span className="mt-0.5 block truncate font-sans text-[11px] font-semibold text-slate-600 sm:text-[12px]">
+                  <span className="sm:hidden">{sec.englishLabel}</span>
+                  <span className="hidden sm:inline">
+                    {sec.englishLabel} · {sec.subtitle}
                   </span>
-                </div>
-              </Link>
-            ))}
-          </div>
-        </section>
-      ) : null}
+                </span>
+              </div>
+              <span
+                className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-line-300 bg-porcelain-100 text-green-600 transition-colors duration-150 group-hover:border-green-600 group-hover:bg-green-600 group-hover:text-white sm:inline-flex"
+                aria-hidden="true"
+              >
+                <ArrowRight className="h-4 w-4" />
+              </span>
+            </Link>
+          ))}
+        </div>
+      </section>
 
-      {/* Shipping Info Strip from GET /api/v1/site-settings */}
-      {settings ? (
-        <section
-          aria-label="Shipping summary"
-          className="mb-6 flex flex-col items-start justify-between gap-2 rounded-[12px] bg-green-600 px-5 py-3.5 text-white sm:flex-row sm:items-center"
-        >
-          <div className="flex items-center gap-2.5">
-            <Truck className="h-5 w-5 shrink-0" aria-hidden="true" />
-            <span className="font-display text-[15px] font-extrabold uppercase tracking-wide text-white">
-              {settings.siteName} Wholesale Shipping
-            </span>
-          </div>
-          {settings.supportHours ? (
-            <p className="text-[14px] text-white/90">{settings.supportHours}</p>
-          ) : null}
-          <span className="font-price shrink-0 text-[15px] text-white">
-            SHIPPING {formatTk(settings.defaultShippingFee, currencySymbol)}
-            {typeof settings.freeShippingThreshold === "number"
-              ? ` · FREE OVER ${formatTk(settings.freeShippingThreshold, currencySymbol)}`
-              : ""}
-          </span>
-        </section>
-      ) : null}
-
-      {/* Express 40km Filter Status Strip */}
+      {/* Express Nearby Filter Status Strip (shown only when Express is toggled on) */}
       {expressActive && userLocation ? (
         <section
           aria-label="Express nearby filter"
@@ -309,10 +274,10 @@ export function HomeClient() {
             </span>
             <div>
               <p className="font-semibold text-ink-900">
-                Express Delivery Filter Active
+                Express Delivery Active
               </p>
               <p className="text-[12px] text-slate-600">
-                Near: {formatSellerLocationText(userLocation)} · Showing{" "}
+                Near: {formatSellerLocationText(userLocation)} ·{" "}
                 <strong className="text-ink-900">{activeProducts.length}</strong>{" "}
                 {activeProducts.length === 1 ? "product" : "products"}
               </p>
@@ -339,7 +304,7 @@ export function HomeClient() {
         </section>
       ) : null}
 
-      {/* Catalog Loading / Error / Empty / Live Products */}
+      {/* 3. Live Wholesale Products Grid */}
       {(catalogLoading && !catalogLoaded) || (expressActive && expressLoading) ? (
         <ProductGridSkeleton count={8} />
       ) : expressActive && expressError ? (
@@ -398,56 +363,29 @@ export function HomeClient() {
           actionHref="/admin/login"
         />
       ) : (
-        <>
-          {featuredProducts.length > 0 ? (
-            <section
-              aria-labelledby="featured-products-heading"
-              className="rounded-[12px] border border-line-300 bg-surface p-4 sm:p-6"
+        <section aria-labelledby="latest-products-heading">
+          <div className="mb-4 flex items-center justify-between gap-3 border-b border-line-300 pb-3">
+            <h2
+              id="latest-products-heading"
+              className="text-[22px] text-ink-900 sm:text-[26px]"
             >
-              <div className="mb-4 flex items-center justify-between gap-3 border-b border-line-300 pb-3">
-                <h2
-                  id="featured-products-heading"
-                  className="text-[22px] text-ink-900 sm:text-[26px]"
-                >
-                  Catalog Highlights
-                </h2>
-                <Link
-                  href="/category/all"
-                  className="inline-flex min-h-[40px] items-center gap-1 text-[14px] font-semibold text-green-600 hover:underline"
-                >
-                  <span>View All</span>
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </Link>
-              </div>
+              Wholesale Catalog
+            </h2>
+            <Link
+              href="/category/all"
+              className="inline-flex min-h-[40px] items-center gap-1 text-[14px] font-semibold text-green-600 hover:underline"
+            >
+              <span>Browse all</span>
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
+          </div>
 
-              <FeaturedProductsCarousel products={featuredProducts} />
-            </section>
-          ) : null}
-
-          <section aria-labelledby="latest-products-heading" className="mt-7">
-            <div className="mb-4 flex items-center justify-between gap-3 border-b border-line-300 pb-3">
-              <h2
-                id="latest-products-heading"
-                className="text-[22px] text-ink-900 sm:text-[26px]"
-              >
-                Latest Products
-              </h2>
-              <Link
-                href="/category/all"
-                className="inline-flex min-h-[40px] items-center gap-1 text-[14px] font-semibold text-green-600 hover:underline"
-              >
-                <span>Browse all ({activeProducts.length})</span>
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </Link>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-              {latestProducts.map((product) => (
-                <ProductCard key={product.id} product={product} compact />
-              ))}
-            </div>
-          </section>
-        </>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            {latestProducts.map((product) => (
+              <ProductCard key={product.id} product={product} compact />
+            ))}
+          </div>
+        </section>
       )}
     </div>
   );

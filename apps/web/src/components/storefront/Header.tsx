@@ -420,18 +420,18 @@ export function Header() {
           </nav>
         </div>
 
-        {/* Row 2 (Desktop): HOME -> ALL CATEGORIES (Hover-Open) -> Individual Categories */}
+        {/* Row 2 (Desktop): HOME | [ খাদ্য · বস্ত্র · বাসস্থান ] | ALL CATEGORIES | Categories */}
         <div className="relative hidden border-t border-line-300 bg-porcelain-100 lg:block">
           <nav
             aria-label="Main categories"
-            className="mx-auto flex h-[44px] max-w-[1280px] items-center justify-center gap-5 overflow-x-auto px-6 text-[13px] font-semibold uppercase tracking-wide whitespace-nowrap no-scrollbar"
+            className="mx-auto flex h-[48px] max-w-[1280px] items-center justify-center gap-4 overflow-x-auto px-6 text-[13px] font-semibold whitespace-nowrap no-scrollbar"
           >
             {/* 1. HOME */}
             <Link
               href="/"
               onClick={() => setMegaMenuOpen(false)}
               className={[
-                "py-2 transition-colors duration-150",
+                "py-2 uppercase tracking-wide transition-colors duration-150",
                 pathname === "/"
                   ? "text-green-600"
                   : "text-ink-900 hover:text-green-600",
@@ -440,25 +440,35 @@ export function Header() {
               Home
             </Link>
 
+            <span className="h-4 w-px shrink-0 bg-line-300" aria-hidden="true" />
+
             {/* Primary 3 Sections: খাদ্য, বস্ত্র, বাসস্থান */}
-            {SECTORS.map((sec) => {
-              const active = pathname === `/sector/${sec.slug}`;
-              return (
-                <Link
-                  key={sec.slug}
-                  href={`/sector/${sec.slug}`}
-                  onClick={() => setMegaMenuOpen(false)}
-                  className={[
-                    "py-2 transition-colors duration-150",
-                    active
-                      ? "text-green-600"
-                      : "text-ink-900 hover:text-green-600",
-                  ].join(" ")}
-                >
-                  {sec.label}
-                </Link>
-              );
-            })}
+            <div
+              role="group"
+              aria-label="Primary sections"
+              className="inline-flex items-center gap-1 rounded-[8px] border border-line-300 bg-surface p-0.5"
+            >
+              {SECTORS.map((sec) => {
+                const active = pathname === `/sector/${sec.slug}`;
+                return (
+                  <Link
+                    key={sec.slug}
+                    href={`/sector/${sec.slug}`}
+                    onClick={() => setMegaMenuOpen(false)}
+                    className={[
+                      "font-bn inline-flex min-h-[30px] items-center rounded-[6px] px-3 text-[14px] font-semibold leading-none transition-colors duration-150",
+                      active
+                        ? "bg-green-600 text-white"
+                        : "text-ink-900 hover:bg-porcelain-100 hover:text-green-600",
+                    ].join(" ")}
+                  >
+                    {sec.label}
+                  </Link>
+                );
+              })}
+            </div>
+
+            <span className="h-4 w-px shrink-0 bg-line-300" aria-hidden="true" />
 
             {/* 2. ALL CATEGORIES (Opens mega-panel on hover, navigates to /category/all on click) */}
             <div
@@ -471,7 +481,7 @@ export function Header() {
                 onClick={() => setMegaMenuOpen(false)}
                 aria-expanded={megaMenuOpen}
                 className={[
-                  "inline-flex h-full items-center gap-1.5 uppercase transition-colors duration-150",
+                  "inline-flex h-full items-center gap-1.5 uppercase tracking-wide transition-colors duration-150",
                   pathname === "/category/all" || megaMenuOpen
                     ? "text-green-600"
                     : "text-green-600 hover:opacity-85",
@@ -498,7 +508,7 @@ export function Header() {
                   href={`/category/${cat.slug}`}
                   onClick={() => setMegaMenuOpen(false)}
                   className={[
-                    "py-2 transition-colors duration-150",
+                    "py-2 uppercase tracking-wide transition-colors duration-150",
                     active
                       ? "text-green-600"
                       : "text-ink-900 hover:text-green-600",
@@ -774,21 +784,33 @@ export function Header() {
       >
         <div className="flex flex-col gap-1.5">
           <div className="mb-2 grid grid-cols-3 gap-1.5">
-            {SECTORS.map((sec) => (
-              <Link
-                key={sec.slug}
-                href={`/sector/${sec.slug}`}
-                onClick={() => setMobileMenuOpen(false)}
-                className={[
-                  "flex min-h-[44px] items-center justify-center rounded-[8px] border px-2 text-[14px] font-bold",
-                  pathname === `/sector/${sec.slug}`
-                    ? "border-green-600 bg-green-600 text-white"
-                    : "border-line-300 bg-porcelain-100 text-ink-900",
-                ].join(" ")}
-              >
-                {sec.label}
-              </Link>
-            ))}
+            {SECTORS.map((sec) => {
+              const active = pathname === `/sector/${sec.slug}`;
+              return (
+                <Link
+                  key={sec.slug}
+                  href={`/sector/${sec.slug}`}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={[
+                    "flex min-h-[54px] flex-col items-center justify-center rounded-[8px] border px-2 py-1.5 text-center transition-colors",
+                    active
+                      ? "border-green-600 bg-green-600 text-white"
+                      : "border-line-300 bg-porcelain-100 text-ink-900 hover:border-green-600",
+                  ].join(" ")}
+                >
+                  <span className="font-bn text-[15px] font-bold leading-snug">
+                    {sec.label}
+                  </span>
+                  <span
+                    className={`font-sans text-[10px] font-semibold leading-tight ${
+                      active ? "text-white/85" : "text-slate-600"
+                    }`}
+                  >
+                    {sec.englishLabel}
+                  </span>
+                </Link>
+              );
+            })}
           </div>
 
           <Link

@@ -194,7 +194,7 @@ export function SectorPageClient({ slug }: { slug: string }) {
       />
 
       {/* Top 3-Pillar Switcher: খাদ্য | বস্ত্র | বাসস্থান */}
-      <div className="mb-5 grid grid-cols-3 gap-2.5 sm:gap-3">
+      <div className="mb-5 grid grid-cols-3 gap-2 sm:gap-3">
         {SECTORS.map((sec) => {
           const active = sec.slug === sectorMeta.slug;
           return (
@@ -202,13 +202,23 @@ export function SectorPageClient({ slug }: { slug: string }) {
               key={sec.slug}
               href={`/sector/${sec.slug}`}
               className={[
-                "flex min-h-[52px] items-center justify-center rounded-[12px] border px-3 py-3 text-center text-[16px] font-extrabold font-display transition-colors duration-150 sm:text-[20px]",
+                "flex min-h-[52px] flex-col items-center justify-center gap-0.5 rounded-[12px] border px-2.5 py-2.5 text-center transition-colors duration-150 sm:flex-row sm:gap-2 sm:px-4",
                 active
                   ? "border-green-600 bg-green-600 text-white"
                   : "border-line-300 bg-surface text-ink-900 hover:border-green-600 hover:text-green-600",
               ].join(" ")}
             >
-              {sec.label}
+              <span className="font-bn text-[16px] font-bold leading-snug sm:text-[18px]">
+                {sec.label}
+              </span>
+              <span
+                className={[
+                  "font-sans text-[11px] font-semibold leading-none sm:text-[12px]",
+                  active ? "text-white/85" : "text-slate-600",
+                ].join(" ")}
+              >
+                {sec.englishLabel}
+              </span>
             </Link>
           );
         })}
@@ -218,9 +228,14 @@ export function SectorPageClient({ slug }: { slug: string }) {
       <section className="rounded-[12px] border border-line-300 bg-surface p-4 sm:p-6">
         <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line-300 pb-3">
           <div>
-            <h1 className="text-[28px] leading-tight text-ink-900 lg:text-[36px]">
-              {sectorMeta.label}
-            </h1>
+            <div className="flex flex-wrap items-baseline gap-2.5">
+              <h1 className="font-bn text-[26px] font-bold leading-snug text-ink-900 lg:text-[34px]">
+                {sectorMeta.label}
+              </h1>
+              <span className="font-sans text-[14px] font-semibold text-slate-600">
+                {sectorMeta.englishLabel} · {sectorMeta.subtitle}
+              </span>
+            </div>
             <p className="mt-1 text-[14px] text-slate-600">
               Select a category below to filter products
             </p>
@@ -258,7 +273,9 @@ export function SectorPageClient({ slug }: { slug: string }) {
               ].join(" ")}
             >
               <LayoutGrid className="h-4 w-4" aria-hidden="true" />
-              <span>All ({sectorMeta.label})</span>
+              <span>
+                All (<span className="font-bn font-semibold">{sectorMeta.label}</span>)
+              </span>
             </button>
 
             {sectorCategories.map((cat) => {
@@ -288,9 +305,16 @@ export function SectorPageClient({ slug }: { slug: string }) {
       {/* Filter/Sort Toolbar + Products Below */}
       <section className="mt-6">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-baseline gap-2.5">
             <h2 className="text-[20px] text-ink-900 sm:text-[24px]">
-              {selectedCategory ? selectedCategory.name : `All ${sectorMeta.label}`}
+              {selectedCategory ? (
+                selectedCategory.name
+              ) : (
+                <>
+                  All{" "}
+                  <span className="font-bn font-bold">{sectorMeta.label}</span>
+                </>
+              )}
             </h2>
             <span className="text-[14px] text-slate-600">
               ({visibleProducts.length}{" "}

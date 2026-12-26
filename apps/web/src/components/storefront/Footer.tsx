@@ -113,7 +113,10 @@ export function Footer() {
               {SECTORS.map((sec) => (
                 <li key={sec.slug}>
                   <Link href={`/sector/${sec.slug}`} className={footerLinkClass}>
-                    {sec.label}
+                    <span className="font-bn">{sec.label}</span>
+                    <span className="ml-1.5 text-[12px] text-slate-600">
+                      ({sec.englishLabel})
+                    </span>
                   </Link>
                 </li>
               ))}
