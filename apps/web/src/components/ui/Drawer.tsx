@@ -9,6 +9,7 @@ interface DrawerProps {
   title: string;
   headerContent?: React.ReactNode;
   side?: "right" | "left";
+  maxWidthClass?: string;
   children: React.ReactNode;
   footer?: React.ReactNode;
 }
@@ -19,6 +20,7 @@ export function Drawer({
   title,
   headerContent,
   side = "right",
+  maxWidthClass = "max-w-[340px] sm:max-w-[400px]",
   children,
   footer,
 }: DrawerProps) {
@@ -57,7 +59,8 @@ export function Drawer({
       />
       <div
         className={[
-          "relative z-10 flex h-full w-full max-w-[340px] flex-col bg-surface sm:max-w-[400px]",
+          "relative z-10 flex h-full w-full flex-col bg-surface",
+          maxWidthClass,
           isLeft
             ? "border-r border-line-300 animate-slide-left"
             : "border-l border-line-300 animate-slide-right",

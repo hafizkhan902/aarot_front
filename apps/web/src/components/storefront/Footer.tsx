@@ -191,11 +191,6 @@ export function Footer() {
                   Seller Login
                 </Link>
               </li>
-              <li>
-                <Link href="/admin/login" className={footerLinkClass}>
-                  Owner Admin Login
-                </Link>
-              </li>
             </ul>
           </div>
         </div>
