@@ -357,10 +357,14 @@ export type SellerSummary =
       email?: string;
     };
 
+export type MarginType = "percent" | "flat";
+
 export type AdminProduct = PublicProduct & {
   seller?: SellerSummary | null;
   sellerSku?: string;
   costPrice?: number;
+  marginType?: MarginType;
+  marginValue?: number;
   internalNotes?: string;
   orderCount?: number;
   unitsOrdered?: number;
@@ -689,6 +693,8 @@ export interface CreateProductDto {
   seller?: string;
   sellerSku?: string;
   costPrice?: number;
+  marginType?: MarginType;
+  marginValue?: number;
   internalNotes?: string;
 }
 

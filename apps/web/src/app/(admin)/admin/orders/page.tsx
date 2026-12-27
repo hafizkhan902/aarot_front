@@ -58,7 +58,7 @@ export default function AdminOrdersPage() {
   useEffect(() => {
     if (!hydrated) return;
     if (!accessToken || !isAdmin) {
-      router.replace("/admin/login");
+      router.replace("/account/login");
       return;
     }
     fetchOrders();

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -75,8 +75,13 @@ export default function AdminLayout({
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  const isLoginPage = pathname === "/admin/login";
-  const showSidebar = !isLoginPage && hydrated && isAdmin;
+  const showSidebar = hydrated && isAdmin;
+
+  useEffect(() => {
+    if (hydrated && !isAdmin) {
+      router.replace("/account/login");
+    }
+  }, [hydrated, isAdmin, router]);
 
   const activeLabel =
     ADMIN_NAV_GROUPS.flatMap((g) => g.items).find((item) =>
@@ -96,16 +101,11 @@ export default function AdminLayout({
   const handleSignOut = () => {
     setMobileOpen(false);
     logout();
-    router.push("/admin/login");
+    router.push("/account/login");
   };
 
   if (!showSidebar) {
-    return (
-      <div className="flex min-h-dvh flex-col bg-porcelain-100">
-        <main className="flex-1">{children}</main>
-        <ToastContainer />
-      </div>
-    );
+    return null;
   }
 
   return (

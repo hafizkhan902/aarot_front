@@ -82,7 +82,7 @@ export default function CustomerLoginPage() {
             Sign In
           </h1>
           <p className="mt-1.5 text-[14px] text-slate-600">
-            Sign in with your wholesale buyer or admin account.
+            Sign in to access your wholesale account.
           </p>
         </div>
 
@@ -161,12 +161,6 @@ export default function CustomerLoginPage() {
             className="font-semibold text-green-600 hover:underline"
           >
             Register buyer account
-          </Link>
-        </p>
-
-        <p className="mt-2 text-center text-[13px] text-slate-600">
-          <Link href="/admin/login" className="text-green-600 hover:underline">
-            Admin portal sign in
           </Link>
         </p>
       </div>

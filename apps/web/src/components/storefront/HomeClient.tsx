@@ -358,9 +358,9 @@ export function HomeClient() {
       ) : activeProducts.length === 0 ? (
         <EmptyState
           title="No products published yet"
-          description="Products added in the backend catalog will appear here automatically."
-          actionLabel="Admin Login"
-          actionHref="/admin/login"
+          description="Products added in the catalog will appear here automatically."
+          actionLabel="Refresh Catalog"
+          onAction={() => fetchCatalog(true)}
         />
       ) : (
         <section aria-labelledby="latest-products-heading">

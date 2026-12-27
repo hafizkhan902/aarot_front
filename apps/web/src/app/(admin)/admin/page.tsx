@@ -12,7 +12,7 @@ export default function AdminIndexPage() {
 
   useEffect(() => {
     if (!hydrated) return;
-    router.replace(isAdmin ? "/admin/orders" : "/admin/login");
+    router.replace(isAdmin ? "/admin/orders" : "/account/login");
   }, [hydrated, isAdmin, router]);
 
   return null;

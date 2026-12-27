@@ -16,6 +16,7 @@ import type {
   ApiCategory,
   ApiSeller,
   CreateProductDto,
+  MarginType,
   PricingTierDto,
   SeoMetadata,
 } from "@/lib/api-types";
@@ -72,6 +73,8 @@ export default function AdminProductEditorPage({
   const [sellerId, setSellerId] = useState("");
   const [sellerSku, setSellerSku] = useState("");
   const [costPrice, setCostPrice] = useState("");
+  const [marginType, setMarginType] = useState<MarginType>("flat");
+  const [marginValue, setMarginValue] = useState("");
   const [internalNotes, setInternalNotes] = useState("");
   const [isActive, setIsActive] = useState(true);
   const [seo, setSeo] = useState<SeoMetadata>({});
@@ -79,7 +82,7 @@ export default function AdminProductEditorPage({
   useEffect(() => {
     if (!hydrated) return;
     if (!accessToken || !isAdmin) {
-      router.replace("/admin/login");
+      router.replace("/account/login");
       return;
     }
 
@@ -148,6 +151,12 @@ export default function AdminProductEditorPage({
           setSellerSku(prod.sellerSku ?? "");
           setCostPrice(
             typeof prod.costPrice === "number" ? String(prod.costPrice) : ""
+          );
+          setMarginType(prod.marginType === "percent" ? "percent" : "flat");
+          setMarginValue(
+            typeof prod.marginValue === "number" && prod.marginValue > 0
+              ? String(prod.marginValue)
+              : ""
           );
           setInternalNotes(prod.internalNotes ?? "");
           setIsActive(prod.isActive);
@@ -266,6 +275,9 @@ export default function AdminProductEditorPage({
       ...(costPrice.trim() && !Number.isNaN(Number(costPrice))
         ? { costPrice: Math.max(0, Number(costPrice)) }
         : {}),
+      ...(marginValue.trim() && !Number.isNaN(Number(marginValue)) && Number(marginValue) > 0
+        ? { marginType, marginValue: Math.max(0, Number(marginValue)) }
+        : { marginType, marginValue: 0 }),
       ...(internalNotes.trim() ? { internalNotes: internalNotes.trim() } : {}),
     };
 
@@ -427,16 +439,108 @@ export default function AdminProductEditorPage({
                 onChange={(e) => setUnit(e.target.value)}
               />
 
-              <Input
-                id="prod-base-price"
-                label="Base price (Tk)"
-                type="number"
-                step="0.01"
-                min={0}
-                required
-                value={basePrice}
-                onChange={(e) => setBasePrice(e.target.value)}
-              />
+              <div className="sm:col-span-2 rounded-[10px] border border-line-300 bg-porcelain-100 p-3.5">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 sm:items-end">
+                  <div className="sm:col-span-4">
+                    <Input
+                      id="prod-base-price"
+                      label="Base price (Tk)"
+                      type="number"
+                      step="0.01"
+                      min={0}
+                      required
+                      placeholder="e.g. 500"
+                      value={basePrice}
+                      onChange={(e) => setBasePrice(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="hidden pb-2.5 text-center font-display text-[20px] font-extrabold text-slate-600 sm:col-span-1 sm:block">
+                    +
+                  </div>
+
+                  <div className="sm:col-span-4">
+                    <div className="flex flex-col gap-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label
+                          htmlFor="prod-margin-value"
+                          className="text-[14px] font-semibold text-ink-900"
+                        >
+                          Extra margin
+                        </label>
+                        <div
+                          role="group"
+                          aria-label="Margin type"
+                          className="inline-flex rounded-[6px] border border-line-300 bg-surface p-0.5"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setMarginType("flat")}
+                            aria-pressed={marginType === "flat"}
+                            className={[
+                              "min-w-[34px] cursor-pointer rounded-[4px] px-2 py-0.5 text-[11px] font-bold transition-colors",
+                              marginType === "flat"
+                                ? "bg-green-600 text-white"
+                                : "text-slate-600 hover:text-ink-900",
+                            ].join(" ")}
+                          >
+                            Tk
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setMarginType("percent")}
+                            aria-pressed={marginType === "percent"}
+                            className={[
+                              "min-w-[30px] cursor-pointer rounded-[4px] px-2 py-0.5 text-[11px] font-bold transition-colors",
+                              marginType === "percent"
+                                ? "bg-green-600 text-white"
+                                : "text-slate-600 hover:text-ink-900",
+                            ].join(" ")}
+                          >
+                            %
+                          </button>
+                        </div>
+                      </div>
+                      <input
+                        id="prod-margin-value"
+                        type="number"
+                        step="0.01"
+                        min={0}
+                        placeholder={marginType === "percent" ? "e.g. 10" : "e.g. 50"}
+                        value={marginValue}
+                        onChange={(e) => setMarginValue(e.target.value)}
+                        className="min-h-[44px] w-full rounded-[8px] border border-line-300 bg-surface px-3.5 text-[16px] text-ink-900 placeholder:text-slate-600/80 focus:border-green-600"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col justify-center rounded-[8px] border border-green-600/30 bg-surface px-3 py-2 sm:col-span-3 sm:min-h-[44px]">
+                    <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+                      Final price
+                    </span>
+                    <span className="font-price text-[20px] leading-tight text-green-600">
+                      Tk{" "}
+                      {(() => {
+                        const base = Number(basePrice);
+                        const mv = Number(marginValue);
+                        if (!Number.isFinite(base) || base <= 0) return "0";
+                        if (!Number.isFinite(mv) || mv <= 0) {
+                          return String(Math.round(base));
+                        }
+                        return String(
+                          marginType === "percent"
+                            ? Math.round(base * (1 + mv / 100))
+                            : Math.round(base + mv)
+                        );
+                      })()}
+                    </span>
+                  </div>
+                </div>
+                <p className="mt-2 text-[12px] text-slate-600">
+                  Visitors see the rounded whole-Tk final price (also applied to
+                  pricing tiers). Sellers only see the base price.
+                </p>
+              </div>
 
               <Input
                 id="prod-cod-advance"
@@ -560,7 +664,7 @@ export default function AdminProductEditorPage({
                 value={costPrice}
                 onChange={(e) => setCostPrice(e.target.value)}
               />
-            <div className="sm:col-span-3">
+              <div className="sm:col-span-3">
                 <Textarea
                   id="prod-internal-notes"
                   label="Internal notes"

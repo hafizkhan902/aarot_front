@@ -15,15 +15,23 @@ const BYPASS_PREFIXES = [
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  const normalizedPath = pathname.replace(/\/+/g, "/");
 
   if (
-    BYPASS_PREFIXES.some((prefix) => pathname.startsWith(prefix)) ||
-    pathname.includes(".")
+    normalizedPath === "/admin/login" ||
+    normalizedPath.startsWith("/admin/login/")
+  ) {
+    return new NextResponse("Not Found", { status: 404 });
+  }
+
+  if (
+    BYPASS_PREFIXES.some((prefix) => normalizedPath.startsWith(prefix)) ||
+    normalizedPath.includes(".")
   ) {
     return NextResponse.next();
   }
 
-  const resolved = await resolveServerRedirect(pathname);
+  const resolved = await resolveServerRedirect(normalizedPath);
   if (resolved?.matched && resolved.redirect?.toUrl) {
     const target = resolved.redirect.toUrl.trim();
     const destination = /^https?:\/\//i.test(target)
